@@ -1,0 +1,45 @@
+name: Release SBOM
+
+# Attaches a CycloneDX SBOM of the production dependencies to each GitHub
+# Release. Releases are cut from main. To add one to an older release:
+#   gh workflow run release-sbom.yml -f tag=v1.0.1
+on:
+  release:
+    types: [published]
+  workflow_dispatch:
+    inputs:
+      tag:
+        description: Release tag to attach the SBOM to
+        required: true
+
+permissions:
+  contents: read
+
+jobs:
+  sbom:
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    # Uploads the SBOM as a release asset.
+    permissions:
+      contents: write
+    env:
+      TAG: ${{ github.event.release.tag_name || inputs.tag }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          ref: refs/tags/${{ env.TAG }}
+
+      - name: Generate the SBOM (CycloneDX)
+        uses: aquasecurity/trivy-action@ed142fd0673e97e23eac54620cfb913e5ce36c25 # v0.36.0
+        with:
+          version: v0.76.2
+          scan-type: fs
+          scan-ref: .
+          format: cyclonedx
+          output: ${{ runner.temp }}/objekt-${{ env.TAG }}.cdx.json
+          cache-dir: ${{ runner.temp }}/trivy-cache
+
+      - name: Attach it to the release
+        run: gh release upload "$TAG" "$RUNNER_TEMP/objekt-$TAG.cdx.json" --clobber
+        env:
+          GH_TOKEN: ${{ github.token }}

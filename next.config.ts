@@ -55,9 +55,17 @@ function buildCommit(): string {
   }
 }
 
+// The container build (Dockerfile) sets NEXT_OUTPUT=standalone to get a
+// self-contained server. Amplify and CI builds keep the default output.
+const standalone = process.env.NEXT_OUTPUT === "standalone";
+
 const nextConfig: NextConfig = {
   env: { BUILD_COMMIT: buildCommit() },
+  ...(standalone ? { output: "standalone" as const } : {}),
   experimental: {
+    // The container runs with a read-only root filesystem, so revalidated
+    // pages stay in memory instead of being written back into .next/server.
+    ...(standalone ? { isrFlushToDisk: false } : {}),
     // Inline the (small) CSS into the HTML: removes render-blocking requests
     // and improves first paint on phones.
     inlineCss: true,

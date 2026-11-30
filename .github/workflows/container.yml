@@ -1,0 +1,201 @@
+name: Container
+
+# Builds the Objekt container image, scans it and writes its SBOM on every
+# pull request and push. Pushes to develop and main also publish it to GHCR
+# (ghcr.io/keffii/storefront) and sign it with cosign, keyless through GitHub
+# OIDC. Amplify keeps hosting the site; the image is an extra artifact.
+# Separate from ci.yml, so it never blocks "test" or "deploy".
+
+on:
+  push:
+    branches: [main, develop]
+  pull_request:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: ${{ github.event_name == 'pull_request' && format('container-pr-{0}', github.event.pull_request.number) || format('container-run-{0}', github.run_id) }}
+  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
+
+# bash -eo pipefail, so a failing command inside a pipe fails the step.
+defaults:
+  run:
+    shell: bash
+
+env:
+  IMAGE: ghcr.io/keffii/storefront
+  LOCAL_TAG: objekt:ci
+
+jobs:
+  # Build, scan and SBOM with read-only access. Nothing leaves the runner
+  # except the image tarball and SBOM, handed to "publish" as artifacts.
+  build:
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+
+      - uses: docker/setup-buildx-action@f87e5991a6d7451dcb8d9637bfbc97413f497069 # v4.4.1
+
+      - name: Build the image
+        uses: docker/build-push-action@c3c9e263c25d99ce0380d002d59b67737d91b0dc # v7.4.0
+        with:
+          context: .
+          load: true
+          push: false
+          # The docker exporter can't hold BuildKit attestations; the SBOM is
+          # written and signed separately below.
+          provenance: false
+          tags: ${{ env.LOCAL_TAG }}
+          build-args: GITHUB_SHA=${{ github.sha }}
+          labels: |
+            org.opencontainers.image.source=${{ github.server_url }}/${{ github.repository }}
+            org.opencontainers.image.revision=${{ github.sha }}
+          cache-from: type=gha
+          cache-to: type=gha,mode=max
+
+      # Fails on HIGH or CRITICAL vulnerabilities that have a fixed version,
+      # in the OS packages or the Node modules inside the image.
+      - name: Scan the image with Trivy
+        uses: aquasecurity/trivy-action@ed142fd0673e97e23eac54620cfb913e5ce36c25 # v0.36.0
+        with:
+          version: v0.76.2
+          image-ref: ${{ env.LOCAL_TAG }}
+          scanners: vuln
+          severity: HIGH,CRITICAL
+          ignore-unfixed: true
+          exit-code: "1"
+          format: table
+          cache-dir: ${{ runner.temp }}/trivy-cache
+
+      - name: Write the CycloneDX SBOM
+        uses: aquasecurity/trivy-action@ed142fd0673e97e23eac54620cfb913e5ce36c25 # v0.36.0
+        with:
+          skip-setup-trivy: true
+          image-ref: ${{ env.LOCAL_TAG }}
+          format: cyclonedx
+          output: sbom.cdx.json
+          cache-dir: ${{ runner.temp }}/trivy-cache
+
+      - name: Smoke-test the container
+        run: |
+          docker run -d --name objekt -p 3000:3000 -e RECEIPT_SECRET=ci-only-receipt-secret-for-tests-0123456789 "$LOCAL_TAG"
+          for i in $(seq 1 30); do
+            status=$(docker inspect --format '{{.State.Health.Status}}' objekt)
+            [ "$status" = healthy ] && break
+            sleep 2
+          done
+          docker inspect --format 'Health: {{.State.Health.Status}}' objekt
+          curl --fail --silent --show-error http://localhost:3000/api/health
+          echo
+          curl --fail --silent --show-error --output /dev/null --write-out 'GET / -> %{http_code}\n' http://localhost:3000/
+          test "$(docker inspect --format '{{.Config.User}}' "$LOCAL_TAG")" = "65532:65532"
+          test "$status" = healthy
+
+      - name: Container logs
+        if: failure()
+        run: docker logs objekt || true
+
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: sbom
+          path: sbom.cdx.json
+          retention-days: 30
+          overwrite: true
+
+      - name: Save the image for publishing
+        if: github.event_name == 'push'
+        run: docker save "$LOCAL_TAG" | gzip > image.tar.gz
+
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        if: github.event_name == 'push'
+        with:
+          name: image
+          path: image.tar.gz
+          retention-days: 1
+          overwrite: true
+
+  # Push the scanned image to GHCR, then sign it and attach the SBOM as a
+  # signed attestation. Only this job can write packages or get an OIDC token.
+  publish:
+    needs: build
+    if: github.event_name == 'push' && (github.ref == 'refs/heads/main' || github.ref == 'refs/heads/develop')
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    permissions:
+      contents: read
+      packages: write
+      id-token: write
+    concurrency:
+      group: container-publish-${{ github.ref_name }}
+      cancel-in-progress: false
+    steps:
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          name: image
+
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          name: sbom
+
+      - uses: docker/login-action@8aa5831fb8d48d8f76594c7ddde61ae58019f550 # v4.8.0
+        with:
+          registry: ghcr.io
+          username: ${{ github.actor }}
+          password: ${{ secrets.GITHUB_TOKEN }}
+
+      - name: Push to GHCR
+        id: push
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          docker load < image.tar.gz
+          docker tag "$LOCAL_TAG" "$IMAGE:sha-${GITHUB_SHA::7}"
+          docker push "$IMAGE:sha-${GITHUB_SHA::7}" | tee push.log
+          digest=$(grep -oE 'digest: sha256:[0-9a-f]{64}' push.log | head -1 | cut -d' ' -f2)
+          test -n "$digest"
+          # Move the branch tag only while this commit is still the branch
+          # head, so a slower older run never sets it back.
+          head=$(gh api "repos/$GITHUB_REPOSITORY/commits/$GITHUB_REF_NAME" --jq .sha)
+          if [ "$head" = "$GITHUB_SHA" ]; then
+            docker tag "$LOCAL_TAG" "$IMAGE:$GITHUB_REF_NAME"
+            docker push --quiet "$IMAGE:$GITHUB_REF_NAME"
+          else
+            echo "Newer commit on $GITHUB_REF_NAME; leaving the :$GITHUB_REF_NAME tag alone."
+          fi
+          echo "digest=$digest" >> "$GITHUB_OUTPUT"
+          echo "Pushed $IMAGE@$digest"
+
+      - uses: sigstore/cosign-installer@881c63bd87e38389154debd8331404ce7ca8a3ab # v4.1.4
+
+      - name: Sign the image and attest the SBOM
+        env:
+          REF: ${{ env.IMAGE }}@${{ steps.push.outputs.digest }}
+        run: |
+          cosign sign --yes "$REF"
+          cosign attest --yes --type cyclonedx --predicate sbom.cdx.json "$REF"
+
+      - name: Verify the signature
+        env:
+          REF: ${{ env.IMAGE }}@${{ steps.push.outputs.digest }}
+          IDENTITY: ^${{ github.server_url }}/${{ github.repository }}/\.github/workflows/container\.yml@refs/heads/(main|develop)$
+        run: |
+          cosign verify "$REF" --certificate-identity-regexp "$IDENTITY" \
+            --certificate-oidc-issuer https://token.actions.githubusercontent.com > /dev/null
+          cosign verify-attestation "$REF" --type cyclonedx --certificate-identity-regexp "$IDENTITY" \
+            --certificate-oidc-issuer https://token.actions.githubusercontent.com > /dev/null
+          {
+            echo "### Container image"
+            echo
+            echo "\`$REF\`"
+            echo
+            echo "Tag \`sha-${GITHUB_SHA::7}\` (and \`$GITHUB_REF_NAME\` while it is the branch head). Signature and CycloneDX attestation verified."
+            echo
+            echo '```sh'
+            echo "cosign verify $REF \\"
+            echo "  --certificate-identity-regexp '$IDENTITY' \\"
+            echo "  --certificate-oidc-issuer https://token.actions.githubusercontent.com"
+            echo '```'
+          } >> "$GITHUB_STEP_SUMMARY"

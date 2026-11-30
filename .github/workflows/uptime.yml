@@ -1,0 +1,90 @@
+name: Uptime
+
+# Checks the live shop and the test site every 15 minutes. When a check
+# fails it opens an issue (or comments on the open one); when everything
+# answers again it closes the issue. Uses only the preinstalled curl and gh,
+# so there are no third-party actions to trust or pin.
+#
+# The test site's address stays out of this public repo and the logs: it
+# comes from the TEST_SITE_URL secret, which GitHub masks. Without the
+# secret only objekt.live is checked.
+
+on:
+  schedule:
+    - cron: "*/15 * * * *"
+  workflow_dispatch:
+
+permissions:
+  contents: read
+  issues: write
+
+concurrency:
+  group: uptime
+  cancel-in-progress: false
+
+jobs:
+  check:
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    env:
+      GH_TOKEN: ${{ github.token }}
+      GH_REPO: ${{ github.repository }}
+      LIVE_URL: https://objekt.live
+      TEST_URL: ${{ secrets.TEST_SITE_URL }}
+      LABEL: uptime
+    steps:
+      - name: Check the sites
+        id: check
+        run: |
+          set -u
+          check() { # check <name> <url>: three tries, 15 s each, 10 s apart
+            local name="$1" url="$2" code=000
+            for attempt in 1 2 3; do
+              code=$(curl --silent --output /dev/null --write-out '%{http_code}' --max-time 15 \
+                --header 'Cache-Control: no-cache' "$url" || true)
+              [ "$code" = 200 ] && break
+              [ "$attempt" -lt 3 ] && sleep 10
+            done
+            echo "$name: HTTP $code"
+            [ "$code" = 200 ] || echo "- **$name** answered HTTP $code" >> failures.md
+          }
+
+          : > failures.md
+          check "objekt.live /" "$LIVE_URL/"
+          check "objekt.live /api/health" "$LIVE_URL/api/health"
+          if [ -n "$TEST_URL" ]; then
+            check "test site /" "${TEST_URL%/}/"
+            check "test site /api/health" "${TEST_URL%/}/api/health"
+          else
+            echo "::warning::TEST_SITE_URL secret is not set; only objekt.live was checked."
+          fi
+
+          if [ -s failures.md ]; then echo "down=true" >> "$GITHUB_OUTPUT"; else echo "down=false" >> "$GITHUB_OUTPUT"; fi
+
+      - name: Open or update the outage issue
+        if: steps.check.outputs.down == 'true'
+        run: |
+          run_url="$GITHUB_SERVER_URL/$GITHUB_REPOSITORY/actions/runs/$GITHUB_RUN_ID"
+          {
+            echo "Uptime check at $(date -u '+%Y-%m-%d %H:%M UTC') failed:"
+            echo
+            cat failures.md
+            echo
+            echo "Run: $run_url"
+          } > body.md
+          gh label create "$LABEL" --color B60205 --description "Opened by the uptime check" 2>/dev/null || true
+          issue=$(gh issue list --state open --label "$LABEL" --limit 1 --json number --jq '.[0].number // empty')
+          if [ -n "$issue" ]; then
+            gh issue comment "$issue" --body-file body.md
+          else
+            gh issue create --title "Site down: uptime check failing" --label "$LABEL" --body-file body.md
+          fi
+          exit 1
+
+      - name: Close the outage issue on recovery
+        if: steps.check.outputs.down == 'false'
+        run: |
+          issue=$(gh issue list --state open --label "$LABEL" --limit 1 --json number --jq '.[0].number // empty')
+          if [ -n "$issue" ]; then
+            gh issue close "$issue" --comment "Recovered: every check answered HTTP 200 at $(date -u '+%Y-%m-%d %H:%M UTC')."
+          fi

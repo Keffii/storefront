@@ -1,0 +1,30 @@
+# Only what `npm ci` and `next build` need goes into the build context.
+.git
+.github
+.claude
+node_modules
+.next
+out
+coverage
+
+# Secrets and local backend settings stay out of every layer.
+.env*
+!.env.example
+amplify_outputs.json
+.amplify
+*.pem
+
+# Not needed in the image.
+tests
+test-results
+playwright-report
+playwright-visual-report
+blob-report
+.lighthouseci
+docs
+deploy
+Dockerfile
+.dockerignore
+*.md
+*.tsbuildinfo
+next-env.d.ts

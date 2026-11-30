@@ -91,6 +91,7 @@ export default async function DesignSystemPage() {
         </div>
         <div className={`${styles.row} ${styles.dark}`}>
           <Button variant="inverse">Inverterad</Button>
+          <Button variant="inverseOutline">Inverterad kontur</Button>
         </div>
       </section>
 

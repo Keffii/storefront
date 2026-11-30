@@ -44,7 +44,7 @@ export default async function HomePage() {
             <Button href="/produkter/halo-bordslampa" variant="inverse" size="lg">
               Se lampan
             </Button>
-            <Button href="/kollektion" variant="inverse" size="lg" className={styles.heroSecondary}>
+            <Button href="/kollektion" variant="inverseOutline" size="lg">
               Alla produkter
             </Button>
           </>

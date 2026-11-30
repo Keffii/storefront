@@ -1,0 +1,134 @@
+# Default values for the Objekt chart. The defaults run the shop in demo
+# mode: no AWS backend (catalog from the data files) and no Stripe keys.
+
+replicaCount: 1
+
+image:
+  repository: ghcr.io/keffii/storefront
+  # Defaults to the chart's appVersion. Prefer an immutable tag (sha-<commit>)
+  # or set image.digest.
+  tag: ""
+  # sha256:... ; takes precedence over the tag when set.
+  digest: ""
+  pullPolicy: IfNotPresent
+
+imagePullSecrets: []
+
+nameOverride: ""
+fullnameOverride: ""
+
+serviceAccount:
+  # The app never talks to the Kubernetes API, so no token is mounted.
+  create: true
+  name: ""
+
+podAnnotations: {}
+podLabels: {}
+
+# Non-secret settings, passed as environment variables through a ConfigMap.
+config:
+  SITE_URL: "http://localhost:3000"
+  # Keeps search engines away from anything that isn't objekt.live.
+  NOINDEX: "true"
+  NEXT_PUBLIC_REPO_URL: "https://github.com/Keffii/storefront"
+  # Leave empty for demo mode. Set to point at a DynamoDB table (the pod
+  # then also needs AWS credentials, for example through IRSA).
+  STOREFRONT_TABLE: ""
+  STOREFRONT_REGION: "eu-north-1"
+
+# Secret settings. Nothing real is stored in Git: either let the chart create
+# the Secret from values given at install time (--set or a values file kept
+# out of Git), or point at a Secret created another way.
+secret:
+  # Name of an existing Secret to use instead of creating one.
+  existingSecret: ""
+  # Values for the Secret the chart creates. Empty keys are left out.
+  # RECEIPT_SECRET is generated (and kept across upgrades) when empty.
+  values:
+    RECEIPT_SECRET: ""
+    HASH_SALT: ""
+    # Stripe test keys only (sk_test_/rk_test_); leave empty for Stripe off.
+    STRIPE_SECRET_KEY: ""
+    STRIPE_WEBHOOK_SECRET: ""
+
+service:
+  type: ClusterIP
+  port: 80
+
+ingress:
+  enabled: false
+  className: ""
+  annotations: {}
+  hosts:
+    - host: objekt.local
+      paths:
+        - path: /
+          pathType: Prefix
+  tls: []
+
+resources:
+  requests:
+    cpu: 100m
+    memory: 192Mi
+  limits:
+    cpu: "1"
+    memory: 512Mi
+
+podSecurityContext:
+  runAsNonRoot: true
+  runAsUser: 65532
+  runAsGroup: 65532
+  fsGroup: 65532
+  seccompProfile:
+    type: RuntimeDefault
+
+securityContext:
+  allowPrivilegeEscalation: false
+  readOnlyRootFilesystem: true
+  capabilities:
+    drop: ["ALL"]
+
+# Writable scratch space for the read-only root filesystem: Next.js keeps its
+# image and data cache in .next/cache.
+cacheVolume:
+  sizeLimit: 256Mi
+
+# /api/health answers 200 when the shop can serve. In demo mode (no table
+# configured) it reports the database as "not_configured", which is healthy,
+# so readiness passes. With a table configured and unreachable it answers
+# 503 and the pod leaves the Service until the database is back.
+readinessProbe:
+  httpGet:
+    path: /api/health
+    port: http
+  periodSeconds: 10
+  timeoutSeconds: 3
+  failureThreshold: 3
+
+# Liveness only asks whether the server process answers at all, so a
+# database outage never restarts pods.
+livenessProbe:
+  tcpSocket:
+    port: http
+  periodSeconds: 20
+  timeoutSeconds: 3
+  failureThreshold: 3
+
+startupProbe:
+  tcpSocket:
+    port: http
+  periodSeconds: 2
+  failureThreshold: 30
+
+networkPolicy:
+  enabled: true
+  # Extra sources allowed to reach the pods (for example the ingress
+  # controller's namespace). Pods in the release namespace are always allowed.
+  ingressFrom: []
+  #  - namespaceSelector:
+  #      matchLabels:
+  #        kubernetes.io/metadata.name: ingress-nginx
+
+nodeSelector: {}
+tolerations: []
+affinity: {}

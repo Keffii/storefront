@@ -1,9 +1,10 @@
 name: Container
 
-# Builds the Objekt container image, scans it and writes its SBOM on every
-# pull request and push. Pushes to develop and main also publish it to GHCR
-# (ghcr.io/keffii/storefront) and sign it with cosign, keyless through GitHub
-# OIDC. Amplify keeps hosting the site; the image is an extra artifact.
+# Builds the Objekt container image, scans it, writes its SBOM and installs
+# it with the Helm chart on a kind cluster on every pull request and push.
+# Pushes to develop and main also publish it to GHCR
+# (ghcr.io/keffii/storefront) and sign it with cosign, keyless through
+# GitHub OIDC. Amplify keeps hosting the site; the image is an extra artifact.
 # Separate from ci.yml, so it never blocks "test" or "deploy".
 
 on:
@@ -30,7 +31,7 @@ env:
 
 jobs:
   # Build, scan and SBOM with read-only access. Nothing leaves the runner
-  # except the image tarball and SBOM, handed to "publish" as artifacts.
+  # except the image tarball and SBOM, handed on as artifacts.
   build:
     runs-on: ubuntu-latest
     timeout-minutes: 20
@@ -105,22 +106,75 @@ jobs:
           retention-days: 30
           overwrite: true
 
-      - name: Save the image for publishing
-        if: github.event_name == 'push'
+      - name: Save the image for the Helm test and publishing
         run: docker save "$LOCAL_TAG" | gzip > image.tar.gz
 
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
-        if: github.event_name == 'push'
         with:
           name: image
           path: image.tar.gz
           retention-days: 1
           overwrite: true
 
+  # Installs the Helm chart on a throwaway kind cluster with the image built
+  # above, and smoke-tests the shop through a port-forward (demo mode: no AWS
+  # backend, Stripe off).
+  helm:
+    needs: build
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          name: image
+
+      - uses: azure/setup-helm@2f5e7bc67f1f9972ab16657bb795f36d8f04de0e # v5.1.0
+        with:
+          version: v3.19.0
+
+      - name: Lint the chart
+        run: helm lint deploy/helm/objekt --strict
+
+      - uses: helm/kind-action@ea822c7bf1874f08e5a491df991c228edffc3376 # v1.15.2
+        with:
+          cluster_name: objekt
+
+      - name: Load the image into kind
+        run: |
+          docker load < image.tar.gz
+          kind load docker-image "$LOCAL_TAG" --name objekt
+
+      - name: Install the chart
+        run: |
+          helm install objekt deploy/helm/objekt --namespace objekt --create-namespace \
+            --set image.repository="${LOCAL_TAG%%:*}" --set image.tag="${LOCAL_TAG##*:}" \
+            --set image.pullPolicy=Never --wait --timeout 3m
+          kubectl -n objekt rollout status deployment/objekt --timeout 2m
+          kubectl -n objekt get pods,svc,networkpolicy
+
+      - name: Smoke test through port-forward
+        run: |
+          kubectl -n objekt port-forward svc/objekt 8080:80 > /dev/null 2>&1 &
+          for i in $(seq 1 15); do curl --silent --output /dev/null http://localhost:8080/api/health && break; sleep 1; done
+          health=$(curl --fail --silent --show-error http://localhost:8080/api/health)
+          echo "$health"
+          echo "$health" | grep -q '"status":"ok"'
+          curl --fail --silent --show-error --output /dev/null --write-out 'GET / -> %{http_code}\n' http://localhost:8080/
+          curl --fail --silent --show-error --output /dev/null --write-out 'GET /kollektion -> %{http_code}\n' http://localhost:8080/kollektion
+
+      - name: Cluster state
+        if: failure()
+        run: |
+          kubectl -n objekt describe pods || true
+          kubectl -n objekt logs deployment/objekt --tail 100 || true
+          kubectl get events -A --sort-by=.lastTimestamp | tail -30 || true
+
   # Push the scanned image to GHCR, then sign it and attach the SBOM as a
   # signed attestation. Only this job can write packages or get an OIDC token.
   publish:
-    needs: build
+    needs: [build, helm]
     if: github.event_name == 'push' && (github.ref == 'refs/heads/main' || github.ref == 'refs/heads/develop')
     runs-on: ubuntu-latest
     timeout-minutes: 10

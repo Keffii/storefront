@@ -1,0 +1,8 @@
+Objekt is installed in namespace {{ .Release.Namespace }} ({{ include "objekt.image" . }}).
+{{- if not .Values.config.STOREFRONT_TABLE }}
+Demo mode: catalog from the data files, no AWS backend{{ if not .Values.secret.values.STRIPE_SECRET_KEY }}, Stripe off{{ end }}.
+{{- end }}
+
+Open it locally:
+  kubectl -n {{ .Release.Namespace }} port-forward svc/{{ include "objekt.fullname" . }} 3000:{{ .Values.service.port }}
+  curl http://localhost:3000/api/health

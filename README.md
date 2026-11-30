@@ -25,6 +25,8 @@ Next.js 15 (App Router, TypeScript) on AWS Amplify Gen 2, with DynamoDB, Cognito
 
 GitHub Actions runs the Vitest unit tests, Playwright end-to-end and visual tests, and Lighthouse CI.
 
+Operations: the [runbook](docs/runbook.md) covers rollback, failed deploys and outages, and there is a [postmortem template](docs/postmortem-template.md).
+
 ## Run locally
 
 Uses Node 22, the version CI runs.

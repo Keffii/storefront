@@ -1,5 +1,3 @@
-# syntax=docker/dockerfile:1.7
-#
 # Objekt as a container: the Next.js standalone server on a distroless
 # Node.js 22 runtime. Amplify keeps hosting the real site; this image is an
 # extra build artifact that also runs on Kubernetes (see deploy/helm).
@@ -54,7 +52,7 @@ COPY --from=build --chown=65532:65532 /app/next-cache ./.next/cache
 USER 65532:65532
 EXPOSE 3000
 
-HEALTHCHECK --interval=30s --timeout=5s --start-period=20s --retries=3 \
+HEALTHCHECK --interval=30s --timeout=5s --start-period=30s --start-interval=2s --retries=3 \
   CMD ["/nodejs/bin/node", "/app/healthcheck.js"]
 
 # The distroless entrypoint is already /nodejs/bin/node.

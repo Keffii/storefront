@@ -7,7 +7,7 @@ The golden-signals dashboard and email alert rules for Objekt, stored as code. G
 | `dashboard.json` | Dashboard "Objekt: golden signals": latency, traffic, errors and saturation |
 | `alert-rules.json` | Eight alert rules in one group, in the body format of Grafana's alerting HTTP API |
 | `contact-point.json` | The email contact point the rules notify |
-| `apply.mjs` | Creates or updates all of the above through the HTTP API (safe to re-run) |
+| `apply.mjs` | Creates or updates all of the above through the HTTP API (safe to re-run); `.github/workflows/grafana.yml` runs it |
 | `iam/trust-policy.json`, `iam/permissions-policy.json` | The read-only IAM role Grafana assumes |
 
 No credentials, addresses or account-specific names are stored here. `apply.mjs` fills in `${NAME}` placeholders from environment variables.
@@ -62,7 +62,21 @@ The role can only read metrics (`cloudwatch:GetMetricData`, `cloudwatch:ListMetr
 
 ### 2. Apply the dashboard and alerts
 
-Create a Grafana service account with the Editor role and a token (Administration → Users and access → Service accounts). Then:
+**Through GitHub Actions (recommended).** `.github/workflows/grafana.yml` runs `apply.mjs` whenever `ops/grafana/` changes on develop, or from the Actions tab. It reads these repository secrets, so nothing is pasted anywhere else and nothing is printed in the log:
+
+| Secret | Value |
+|---|---|
+| `GRAFANA_URL` | `https://<stack>.grafana.net` |
+| `GRAFANA_TOKEN` | Service account token, Editor role (Administration → Users and access → Service accounts) |
+| `GRAFANA_DATASOURCE_UID` | The uid at the end of the CloudWatch data source's URL |
+| `AMPLIFY_APP_ID`, `STOREFRONT_TABLE_NAME`, `REMINDER_FUNCTION_NAME` | The main branch's Amplify app ID, table and cart reminder function |
+| `ALERT_EMAIL` | Where alerts go |
+
+Without `GRAFANA_TOKEN` the workflow does nothing.
+
+**From a terminal.**
+
+With the same values as environment variables:
 
 ```sh
 export GRAFANA_URL=https://<stack>.grafana.net

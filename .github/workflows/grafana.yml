@@ -1,0 +1,50 @@
+name: Grafana
+
+# Applies ops/grafana/ (dashboard, email contact point, alert rules) to the
+# Grafana Cloud stack whenever those files change on develop, or on demand.
+# All settings are repository secrets, so no token, address or AWS resource
+# name is stored in the repo or printed in the log. Without GRAFANA_TOKEN
+# the job does nothing.
+
+on:
+  push:
+    branches: [develop]
+    paths: ["ops/grafana/**", ".github/workflows/grafana.yml"]
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: grafana
+  cancel-in-progress: false
+
+jobs:
+  apply:
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    env:
+      GRAFANA_URL: ${{ secrets.GRAFANA_URL }}
+      GRAFANA_TOKEN: ${{ secrets.GRAFANA_TOKEN }}
+      DATASOURCE_UID: ${{ secrets.GRAFANA_DATASOURCE_UID }}
+      AMPLIFY_APP_ID: ${{ secrets.AMPLIFY_APP_ID }}
+      TABLE_NAME: ${{ secrets.STOREFRONT_TABLE_NAME }}
+      REMINDER_FUNCTION: ${{ secrets.REMINDER_FUNCTION_NAME }}
+      ALERT_EMAIL: ${{ secrets.ALERT_EMAIL }}
+    steps:
+      - name: Skip when Grafana isn't set up
+        id: gate
+        run: |
+          if [ -z "$GRAFANA_TOKEN" ]; then
+            echo "::notice::GRAFANA_TOKEN secret is not set; nothing applied."
+            echo "skip=true" >> "$GITHUB_OUTPUT"
+          fi
+
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        if: steps.gate.outputs.skip != 'true'
+        with:
+          persist-credentials: false
+
+      - name: Apply dashboard, contact point and alert rules
+        if: steps.gate.outputs.skip != 'true'
+        run: node ops/grafana/apply.mjs

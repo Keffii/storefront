@@ -1,3 +1,4 @@
+import { execSync } from "node:child_process";
 import type { NextConfig } from "next";
 
 /**
@@ -37,7 +38,25 @@ function contentSecurityPolicy(): string {
   return [...Object.entries(directives).map(([k, v]) => `${k} ${v.join(" ")}`), ...(dev ? [] : ["upgrade-insecure-requests"])].join("; ");
 }
 
+/**
+ * The commit this build came from, shown by /api/health. Amplify sets
+ * AWS_COMMIT_ID (sometimes just "HEAD" for webhook builds), CI sets
+ * GITHUB_SHA; otherwise ask git. Short SHA only.
+ */
+function buildCommit(): string {
+  const sha = /^[0-9a-f]{40}$/;
+  for (const value of [process.env.AWS_COMMIT_ID, process.env.GITHUB_SHA]) {
+    if (value && sha.test(value)) return value.slice(0, 7);
+  }
+  try {
+    return execSync("git rev-parse --short=7 HEAD", { stdio: ["ignore", "pipe", "ignore"] }).toString().trim();
+  } catch {
+    return "unknown";
+  }
+}
+
 const nextConfig: NextConfig = {
+  env: { BUILD_COMMIT: buildCommit() },
   experimental: {
     // Inline the (small) CSS into the HTML: removes render-blocking requests
     // and improves first paint on phones.

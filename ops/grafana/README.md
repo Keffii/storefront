@@ -5,7 +5,7 @@ The golden-signals dashboard and email alert rules for Objekt, stored as code. G
 | File | What it is |
 |---|---|
 | `dashboard.json` | Dashboard "Objekt: golden signals": latency, traffic, errors and saturation |
-| `alert-rules.json` | Eight alert rules in one group, in the body format of Grafana's alerting HTTP API |
+| `alert-rules.json` | Nine alert rules in one group, in the body format of Grafana's alerting HTTP API |
 | `contact-point.json` | The email contact point the rules notify |
 | `apply.mjs` | Creates or updates all of the above through the HTTP API (safe to re-run); `.github/workflows/grafana.yml` runs it |
 | `iam/trust-policy.json`, `iam/permissions-policy.json`, `iam/logs-policy.json` | The read-only IAM role Grafana assumes (metrics, and CloudWatch Logs Insights queries) |
@@ -32,12 +32,15 @@ All rules are evaluated every 5 minutes, send email through `objekt-email`, and 
 | Rule | Fires when | Severity |
 |---|---|---|
 | Server errors (5xx) | 5 or more 5xx responses in a 5-minute window | critical |
-| Slow responses | p95 time to first byte over 2 s for 10 minutes | warning |
+| Slow responses (p50) | median time to first byte over 1 s for 15 minutes | warning |
+| Very slow responses (p95) | p95 time to first byte over 8 s for 15 minutes | warning |
 | Stripe webhook failed | any `WebhookErrors` | critical |
 | Order email failed | any `EmailErrors` | warning |
 | Cart reminder Lambda errors | any Lambda `Errors` in the last 2 hours | warning |
 | Lambda throttled | any Lambda `Throttles` in the last 2 hours | warning |
 | DynamoDB read / write throttled | any `ReadThrottleEvents` or `WriteThrottleEvents` on the table (two rules) | warning |
+
+Why no "p95 over 2 s" rule: Amplify's SSR compute takes 4-6 s to start a new instance (a cold start). objekt.live gets little traffic, so in a quiet hour one cold request is the p95, and a p95 rule fires every hour. The p50 rule catches the normal path getting slower; the p95 rule only fires for something far worse than a cold start. The latency rules take the maximum over the last 10 minutes and must hold for 15, so one slow 5-minute window can't fire them.
 
 The CloudWatch alarms in `amplify/backend.ts` (5xx and webhook errors, via SNS) stay in place. Grafana adds the rest and doesn't depend on AWS email delivery.
 
@@ -111,7 +114,7 @@ The rules are sent with `X-Disable-Provenance: true`, so they stay editable in t
 
 Grafana Cloud's free tier costs nothing. AWS bills Grafana's `GetMetricData` calls at USD 0.01 per 1,000 metrics (never in the free tier):
 
-- Alert rules: 8 metrics every 5 minutes, about 69,000 a month, roughly USD 0.70.
+- Alert rules: 9 metrics every 5 minutes, about 78,000 a month, roughly USD 0.80.
 - Dashboard: about 55 metrics per refresh. Refreshing every 5 minutes while open for 2 hours a day is roughly USD 0.40 a month.
 
 So about USD 1 (roughly 10 kronor) a month. Shorter refresh intervals or a dashboard left open around the clock cost more (about USD 5 a month for 24/7 at 5 minutes).

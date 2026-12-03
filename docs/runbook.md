@@ -21,7 +21,9 @@ What to do when something breaks. Each scenario lists symptoms, how to confirm, 
 - `objekt-storefront-webhook-errors`: `Objekt/Storefront` / `WebhookErrors` ≥ 1 in 5 minutes.
 - `objekt-storefront-5xx`: `AWS/AmplifyHosting` / `5xxErrors` ≥ 5 in 5 minutes.
 
-The app also sends a custom metric, `Objekt/Storefront` / `EmailErrors`, but no alarm watches it.
+The app also sends a custom metric, `Objekt/Storefront` / `EmailErrors`, but no CloudWatch alarm watches it.
+
+**Grafana alerts.** Grafana Cloud reads the same CloudWatch metrics and emails `ALERT_EMAIL` through the `objekt-email` contact point. Its nine rules (5xx, latency, webhook and email errors, Lambda errors and throttles, DynamoDB throttles) and the golden-signals dashboard are code in [`ops/grafana/`](../ops/grafana/README.md), applied by the Grafana workflow when that folder changes on develop. Change rules there, not in the Grafana UI. Amplify metrics have no branch dimension, so they cover objekt.live and the test site together.
 
 **Logs.** Server logs from the Next.js SSR compute are in the Amplify console under the app's **Hosting → Monitoring → Hosting compute logs**, which opens CloudWatch Logs. The cart reminder logs to `/aws/lambda/<generated cart-reminder name>`. Log lines have bracket prefixes: `[webhook]`, `[checkout]`, `[email]`, `[monitoring]`, `[catalog]`, `[events]` and `cart-reminder:`.
 
@@ -353,7 +355,9 @@ An agent never signs in, never changes credentials and never creates access keys
 
 ## Site down (uptime check)
 
-> Added in item 3, not merged yet. Item 3 adds a health endpoint at `src/app/api/health` (`/api/health`) and a scheduled uptime check, [`.github/workflows/uptime.yml`](../.github/workflows/uptime.yml), which checks objekt.live and the test site and opens or comments on a GitHub issue when either is down. Update this section with the exact issue label and response format once it's merged.
+[`.github/workflows/uptime.yml`](../.github/workflows/uptime.yml) checks `/` and `/api/health` on objekt.live and the test site every 15 minutes (three tries each). Scheduled workflows only run from `main`. On failure it opens an issue titled "Site down: uptime check failing" with the label `uptime`, or comments on the open one. When every check answers 200 again, it closes the issue.
+
+`/api/health` returns `{"status","commit","timestamp","checks":{"db"}}`: 200 with `db: "ok"` when healthy, 503 with `status: "degraded"` and `db: "unreachable"` when DynamoDB doesn't answer within 1.5 s. `commit` shows which build is live.
 
 **Symptoms.**
 
@@ -369,7 +373,7 @@ An agent never signs in, never changes credentials and never creates access keys
    curl.exe -sS -o NUL -w "%{http_code} %{time_total}s`n" https://objekt.live/
    ```
 
-   Do the same for `https://objekt.live/api/health` (once item 3 has merged) and the test site.
+   Do the same for `https://objekt.live/api/health` and the test site.
 2. See whether a deploy just happened (Amplify deployment history, `gh run list --branch main`). If so, go to [Rollback](#rollback).
 3. Look at the health response. If it reports the database as unreachable, see [DynamoDB](#dynamodb-throttling) and the IAM role. If the page loads but checkout fails, see [Stripe](#stripe-down-or-webhooks-failing).
 4. Check the AWS Health Dashboard for Amplify Hosting, CloudFront or DynamoDB problems in eu-north-1.
@@ -386,3 +390,31 @@ An agent never signs in, never changes credentials and never creates access keys
 - The site loads and `/api/health` reports OK.
 - The next scheduled uptime run passes. Close the issue with a short note.
 - If customers could have noticed, write a [postmortem](postmortem-template.md).
+
+---
+
+## Slow responses (latency alerts)
+
+**Symptoms.** The Grafana alert "Slow responses (p50 over 1 s)" or "Very slow responses (p95 over 8 s)" fires, or pages feel slow.
+
+**Know what's normal.** Warm requests answer in 0.2-0.6 s. A request that lands on a new SSR compute instance (a cold start) takes 4-6 s. On objekt.live that happens after a few quiet minutes, or when a burst (often a vulnerability scanner) needs more instances. Occasional 5 s requests are expected and don't fire the alerts.
+
+**Confirm.**
+
+1. Open the Grafana dashboard "Objekt: golden signals". Compare Amplify p50 and p95 with traffic, and look at DynamoDB latency and throttles.
+2. Time a few requests to the same page. Only the first slow and the rest fast means cold starts:
+
+   ```powershell
+   1..3 | % { curl.exe -s -o NUL -w "%{time_starttransfer}s`n" https://objekt.live/ }
+   ```
+
+3. See whether a deploy just happened (`/api/health` shows the live commit).
+4. Amplify access logs show time to first byte per path (Amplify console → Hosting → Monitoring → Access logs).
+
+**Fix.**
+
+- After a deploy: [Rollback](#rollback), then find the slow code in the diff.
+- Slow DynamoDB calls or throttling: [DynamoDB throttling](#dynamodb-throttling).
+- Many slow requests from one scanner IP: nothing to do unless it lasts. A WAF costs money, so check with Kevin.
+
+**Verify.** p50 is back under 0.4 s on the dashboard and the alert resolves (Grafana emails when it does).

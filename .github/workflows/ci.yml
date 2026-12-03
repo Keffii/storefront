@@ -92,8 +92,7 @@ jobs:
           nproc; free -m
           ( for i in $(seq 1 400); do
               for p in /produkter/halo-bordslampa "/sok?q=terrakotta" /robots.txt; do
-                curl -s -o /dev/null -m 10 -w "$(date +%T) $p %{http_code} %{time_starttransfer}
-" "http://localhost:3200$p" || echo "$(date +%T) $p curl-fail"
+                curl -s -o /dev/null -m 10 -w "$(date +%T) $p %{http_code} %{time_starttransfer}\n" "http://localhost:3200$p" || echo "$(date +%T) $p curl-fail"
               done; sleep 2; done ) > probe.log 2>&1 &
           npm run test:e2e || { echo "::group::probe"; cat probe.log; echo "::endgroup::"; exit 1; }
           echo "::group::probe"; cat probe.log; echo "::endgroup::"

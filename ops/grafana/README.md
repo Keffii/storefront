@@ -8,7 +8,7 @@ The golden-signals dashboard and email alert rules for Objekt, stored as code. G
 | `alert-rules.json` | Eight alert rules in one group, in the body format of Grafana's alerting HTTP API |
 | `contact-point.json` | The email contact point the rules notify |
 | `apply.mjs` | Creates or updates all of the above through the HTTP API (safe to re-run); `.github/workflows/grafana.yml` runs it |
-| `iam/trust-policy.json`, `iam/permissions-policy.json` | The read-only IAM role Grafana assumes |
+| `iam/trust-policy.json`, `iam/permissions-policy.json`, `iam/logs-policy.json` | The read-only IAM role Grafana assumes (metrics, and CloudWatch Logs Insights queries) |
 
 No credentials, addresses or account-specific names are stored here. `apply.mjs` fills in `${NAME}` placeholders from environment variables.
 
@@ -56,9 +56,15 @@ The CloudWatch alarms in `amplify/backend.ts` (5xx and webhook errors, via SNS) 
      --policy-name cloudwatch-read --policy-document file://ops/grafana/iam/permissions-policy.json
    ```
 
+   For CloudWatch Logs (Logs Insights queries in Grafana), add the read-only logs policy too:
+
+   ```sh
+   aws iam put-role-policy --profile storefront --role-name grafana-cloud-cloudwatch-read      --policy-name cloudwatch-logs-read --policy-document file://ops/grafana/iam/logs-policy.json
+   ```
+
 3. Paste the role ARN into **Assume Role ARN**, set the default region to `eu-north-1`, and click **Save & test**.
 
-The role can only read metrics (`cloudwatch:GetMetricData`, `cloudwatch:ListMetrics`) and list regions. The external ID condition stops other Grafana customers from assuming it.
+The role can only read metrics (`cloudwatch:GetMetricData`, `cloudwatch:ListMetrics`), list regions, and run read-only Logs Insights queries. Logs actions that support resource-level permissions are limited to log groups in eu-north-1; `DescribeLogGroups`, `StopQuery` and `GetQueryResults` need `*`. The external ID condition stops other Grafana customers from assuming it.
 
 ### 2. Apply the dashboard and alerts
 

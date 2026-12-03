@@ -1,0 +1,34 @@
+{{- if .Values.networkPolicy.enabled }}
+# Only pods in this namespace (and any sources listed in values) may reach
+# the shop on its HTTP port. Outbound traffic is limited to DNS and HTTPS
+# (AWS, Stripe, SES).
+apiVersion: networking.k8s.io/v1
+kind: NetworkPolicy
+metadata:
+  name: {{ include "objekt.fullname" . }}
+  labels:
+    {{- include "objekt.labels" . | nindent 4 }}
+spec:
+  podSelector:
+    matchLabels:
+      {{- include "objekt.selectorLabels" . | nindent 6 }}
+  policyTypes: [Ingress, Egress]
+  ingress:
+    - from:
+        - podSelector: {}
+        {{- with .Values.networkPolicy.ingressFrom }}
+        {{- toYaml . | nindent 8 }}
+        {{- end }}
+      ports:
+        - port: http
+          protocol: TCP
+  egress:
+    - ports:
+        - port: 53
+          protocol: UDP
+        - port: 53
+          protocol: TCP
+    - ports:
+        - port: 443
+          protocol: TCP
+{{- end }}

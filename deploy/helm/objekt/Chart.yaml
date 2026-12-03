@@ -1,0 +1,10 @@
+apiVersion: v2
+name: objekt
+description: Objekt, the Next.js storefront, on Kubernetes. Runs in demo mode (catalog from the data files, no AWS backend, Stripe off) unless backend settings are given.
+type: application
+version: 0.1.0
+# The image tag the chart deploys when image.tag is empty.
+appVersion: "develop"
+home: https://github.com/Keffii/storefront
+sources:
+  - https://github.com/Keffii/storefront

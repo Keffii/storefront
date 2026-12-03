@@ -89,7 +89,7 @@ jobs:
         env:
           NEXT_PRIVATE_DEBUG_CACHE: "1"
         run: |
-          nproc; free -m
+          nproc; free -m; sleep 75
           ( for i in $(seq 1 400); do
               for p in /produkter/halo-bordslampa "/sok?q=terrakotta" /robots.txt; do
                 curl -s -o /dev/null -m 10 -w "$(date +%T) $p %{http_code} %{time_starttransfer}\n" "http://localhost:3200$p" || echo "$(date +%T) $p curl-fail"

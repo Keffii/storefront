@@ -1,0 +1,17 @@
+{
+  "Version": "2012-10-17",
+  "Statement": [
+    {
+      "Sid": "ListLogGroupsAndManageQueries",
+      "Effect": "Allow",
+      "Action": ["logs:DescribeLogGroups", "logs:StopQuery", "logs:GetQueryResults"],
+      "Resource": "*"
+    },
+    {
+      "Sid": "QueryAndReadLogGroupsInTheShopRegion",
+      "Effect": "Allow",
+      "Action": ["logs:StartQuery", "logs:GetLogGroupFields", "logs:GetLogEvents"],
+      "Resource": "arn:aws:logs:eu-north-1:087339356772:log-group:*"
+    }
+  ]
+}

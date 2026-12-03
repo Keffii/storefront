@@ -1,0 +1,10 @@
+{
+  "uid": "objekt-email",
+  "name": "objekt-email",
+  "type": "email",
+  "settings": {
+    "addresses": "${ALERT_EMAIL}",
+    "singleEmail": false
+  },
+  "disableResolveMessage": false
+}

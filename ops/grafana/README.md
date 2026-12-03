@@ -69,10 +69,9 @@ The role can only read metrics (`cloudwatch:GetMetricData`, `cloudwatch:ListMetr
 | `GRAFANA_URL` | `https://<stack>.grafana.net` |
 | `GRAFANA_TOKEN` | Service account token, Editor role (Administration → Users and access → Service accounts) |
 | `GRAFANA_DATASOURCE_UID` | The uid at the end of the CloudWatch data source's URL |
-| `AMPLIFY_APP_ID`, `STOREFRONT_TABLE_NAME`, `REMINDER_FUNCTION_NAME` | The main branch's Amplify app ID, table and cart reminder function |
 | `ALERT_EMAIL` | Where alerts go |
 
-Without `GRAFANA_TOKEN` the workflow does nothing.
+The production table, cart reminder function and Amplify app ID aren't secrets you set: `apply.mjs` finds them through the CloudWatch data source from the names Amplify gives main-branch resources, and never prints them. Pull requests that touch these files run `apply.mjs --check`, which uses the same access read-only and writes nothing. Without `GRAFANA_TOKEN` the workflow does nothing.
 
 **From a terminal.**
 
@@ -82,15 +81,12 @@ With the same values as environment variables:
 export GRAFANA_URL=https://<stack>.grafana.net
 export GRAFANA_TOKEN=<service account token>
 export DATASOURCE_UID=<uid from the CloudWatch data source URL>
-export AMPLIFY_APP_ID=<Amplify app ID>
-export TABLE_NAME=<main branch's storefront table>
-export REMINDER_FUNCTION=<main branch's cart reminder function>
 export ALERT_EMAIL=<where alerts go>
-node ops/grafana/apply.mjs --dry-run   # look first
+node ops/grafana/apply.mjs --check     # read-only first
 node ops/grafana/apply.mjs
 ```
 
-Find the AWS names with:
+`--dry-run` works offline but needs `AMPLIFY_APP_ID`, `TABLE_NAME` and `REMINDER_FUNCTION` set by hand. Find them with:
 
 ```sh
 aws amplify list-apps --profile storefront --query "apps[].{name:name,id:appId}"

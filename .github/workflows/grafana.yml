@@ -2,6 +2,7 @@ name: Grafana
 
 # Applies ops/grafana/ (dashboard, email contact point, alert rules) to the
 # Grafana Cloud stack whenever those files change on develop, or on demand.
+# Pull requests run a read-only check against the stack instead.
 # All settings are repository secrets, so no token, address or AWS resource
 # name is stored in the repo or printed in the log. Without GRAFANA_TOKEN
 # the job does nothing.
@@ -9,6 +10,8 @@ name: Grafana
 on:
   push:
     branches: [develop]
+    paths: ["ops/grafana/**", ".github/workflows/grafana.yml"]
+  pull_request:
     paths: ["ops/grafana/**", ".github/workflows/grafana.yml"]
   workflow_dispatch:
 
@@ -27,9 +30,6 @@ jobs:
       GRAFANA_URL: ${{ secrets.GRAFANA_URL }}
       GRAFANA_TOKEN: ${{ secrets.GRAFANA_TOKEN }}
       DATASOURCE_UID: ${{ secrets.GRAFANA_DATASOURCE_UID }}
-      AMPLIFY_APP_ID: ${{ secrets.AMPLIFY_APP_ID }}
-      TABLE_NAME: ${{ secrets.STOREFRONT_TABLE_NAME }}
-      REMINDER_FUNCTION: ${{ secrets.REMINDER_FUNCTION_NAME }}
       ALERT_EMAIL: ${{ secrets.ALERT_EMAIL }}
     steps:
       - name: Skip when Grafana isn't set up
@@ -45,6 +45,10 @@ jobs:
         with:
           persist-credentials: false
 
+      - name: Check access and inputs (read-only)
+        if: steps.gate.outputs.skip != 'true' && github.event_name == 'pull_request'
+        run: node ops/grafana/apply.mjs --check
+
       - name: Apply dashboard, contact point and alert rules
-        if: steps.gate.outputs.skip != 'true'
+        if: steps.gate.outputs.skip != 'true' && github.event_name != 'pull_request'
         run: node ops/grafana/apply.mjs

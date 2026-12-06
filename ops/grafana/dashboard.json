@@ -235,7 +235,7 @@
       "type": "stat",
       "id": 4,
       "title": "p95 latency",
-      "description": "Time to first byte at Amplify, 95th percentile, worst 5-minute window. Yellow from 2 s; red from 8 s, where the p95 alert fires (cold starts reach about 6 s).",
+      "description": "Time to first byte at Amplify, 95th percentile, worst 5-minute window. Red from 8 s, where the p95 alert fires. Cold starts on a quiet site reach about 6 s, so values up to that are normal.",
       "datasource": {
         "type": "cloudwatch",
         "uid": "${datasource}"
@@ -279,10 +279,6 @@
               {
                 "color": "green",
                 "value": null
-              },
-              {
-                "color": "yellow",
-                "value": 2
               },
               {
                 "color": "red",

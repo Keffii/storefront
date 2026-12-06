@@ -235,7 +235,7 @@
       "type": "stat",
       "id": 4,
       "title": "p95 latency",
-      "description": "Time to first byte at Amplify, 95th percentile, worst 5-minute window.",
+      "description": "Time to first byte at Amplify, 95th percentile, worst 5-minute window. Yellow from 2 s; red from 8 s, where the p95 alert fires (cold starts reach about 6 s).",
       "datasource": {
         "type": "cloudwatch",
         "uid": "${datasource}"
@@ -281,12 +281,12 @@
                 "value": null
               },
               {
-                "color": "orange",
-                "value": 1
+                "color": "yellow",
+                "value": 2
               },
               {
                 "color": "red",
-                "value": 2
+                "value": 8
               }
             ]
           },
@@ -390,7 +390,7 @@
       "type": "timeseries",
       "id": 7,
       "title": "Amplify time to first byte",
-      "description": "p50, p95 and max of Amplify's Latency metric (server time, excludes the visitor's network).",
+      "description": "p50, p95 and max of Amplify's Latency metric (server time, excludes the visitor's network). Dashed lines at 2 s and 8 s; the p95 alert fires above 8 s for 15 minutes, the p50 alert above 1 s.",
       "datasource": {
         "type": "cloudwatch",
         "uid": "${datasource}"
@@ -495,8 +495,12 @@
                 "value": null
               },
               {
-                "color": "red",
+                "color": "yellow",
                 "value": 2
+              },
+              {
+                "color": "red",
+                "value": 8
               }
             ]
           }

@@ -5,8 +5,9 @@
   "scripts": {
     "predev": "node scripts/ensure-outputs.mjs",
     "dev": "next dev",
-    "prebuild": "node scripts/ensure-outputs.mjs",
+    "prebuild": "node scripts/ensure-outputs.mjs && node scripts/patch-next-image.mjs",
     "build": "next build",
+    "prestart": "node scripts/patch-next-image.mjs",
     "start": "next start",
     "lint": "eslint",
     "pretypecheck": "node scripts/ensure-outputs.mjs",

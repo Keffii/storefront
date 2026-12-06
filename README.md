@@ -80,7 +80,28 @@ The Helm chart in [deploy/helm/objekt](deploy/helm/objekt) sets resource request
 - [uptime.yml](.github/workflows/uptime.yml) runs every 15 minutes from `main`, checks the home page and `/api/health` on objekt.live and the test site, opens an issue when a check fails and closes it on recovery.
 - Grafana Cloud reads CloudWatch by assuming a read-only IAM role, so Grafana stores no AWS keys. The golden-signals dashboard (latency, traffic, errors, saturation), the alert rules and the email contact point are code in [ops/grafana](ops/grafana), applied by [grafana.yml](.github/workflows/grafana.yml). The latency alerts fire on p50 over 1 s and p95 over 8 s, so a single cold start doesn't trigger them. [ops/grafana/README.md](ops/grafana/README.md) lists every panel and rule.
 
-![Grafana golden-signals dashboard: requests, 5xx errors, p95 latency, Amplify time to first byte and DynamoDB latency](docs/screenshots/grafana.webp)
+<table>
+  <tr>
+    <td width="50%" align="center">
+      <a href="docs/screenshots/grafana-overview-latency.webp"><img src="docs/screenshots/grafana-overview-latency.webp" width="100%" alt="Grafana overview and latency: requests, 5xx errors, p95 latency, webhook and email errors, Amplify time to first byte, DynamoDB latency and Lambda duration"></a><br>
+      <sub>Overview + latency</sub>
+    </td>
+    <td width="50%" align="center">
+      <a href="docs/screenshots/grafana-traffic.webp"><img src="docs/screenshots/grafana-traffic.webp" width="100%" alt="Grafana traffic: requests, DynamoDB consumed capacity, bytes downloaded, cart reminder invocations and DynamoDB requests by operation"></a><br>
+      <sub>Traffic</sub>
+    </td>
+  </tr>
+  <tr>
+    <td width="50%" align="center">
+      <a href="docs/screenshots/grafana-errors.webp"><img src="docs/screenshots/grafana-errors.webp" width="100%" alt="Grafana errors: HTTP 4xx and 5xx, server error rate, app errors, cart reminder errors and DynamoDB errors"></a><br>
+      <sub>Errors</sub>
+    </td>
+    <td width="50%" align="center">
+      <a href="docs/screenshots/grafana-saturation.webp"><img src="docs/screenshots/grafana-saturation.webp" width="100%" alt="Grafana saturation: Lambda concurrency and throttles, DynamoDB throttles and Amplify request tokens"></a><br>
+      <sub>Saturation</sub>
+    </td>
+  </tr>
+</table>
 
 ## Operations
 

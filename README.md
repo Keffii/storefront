@@ -114,7 +114,7 @@ The Helm chart in [deploy/helm/objekt](deploy/helm/objekt) sets resource request
 - [uptime.yml](.github/workflows/uptime.yml) runs every 15 minutes from `main`, checks the home page and `/api/health` on objekt.live and the test site, opens an issue when a check fails and closes it on recovery.
 - Grafana Cloud reads CloudWatch by assuming a read-only IAM role, so Grafana stores no AWS keys. The golden-signals dashboard (latency, traffic, errors, saturation), the alert rules and the email contact point are code in [ops/grafana](ops/grafana), applied by [grafana.yml](.github/workflows/grafana.yml). The latency alerts fire on p50 over 1 s and p95 over 8 s, so a single cold start doesn't trigger them. [ops/grafana/README.md](ops/grafana/README.md) lists every panel and rule.
 
-<!-- TODO: dashboard screenshot (docs/screenshots/grafana.png) -->
+![Grafana golden-signals dashboard: requests, 5xx errors, p95 latency, Amplify time to first byte and Lambda duration](docs/screenshots/grafana.webp)
 
 ## Operations
 

@@ -9,9 +9,10 @@
  *   node ops/grafana/apply.mjs --dry-run  offline: print what would be sent
  *
  * Configuration comes only from environment variables, so nothing secret
- * or account-specific is stored in the repository. The production table,
- * cart reminder function and Amplify app ID are found through the CloudWatch
- * data source when TABLE_NAME, REMINDER_FUNCTION or AMPLIFY_APP_ID are unset.
+ * or account-specific is stored in the repository. The tables, cart
+ * reminder functions and Amplify app ID are found through the CloudWatch
+ * data source when TABLE_NAME(_DEVELOP), REMINDER_FUNCTION(_DEVELOP) or
+ * AMPLIFY_APP_ID are unset.
  * Resource names are never printed.
  */
 import { readFileSync } from "node:fs";
@@ -23,7 +24,7 @@ const REGION = "eu-north-1";
 
 const env = { ...process.env };
 const ALWAYS = dryRun ? ["DATASOURCE_UID", "ALERT_EMAIL"] : ["GRAFANA_URL", "GRAFANA_TOKEN", "DATASOURCE_UID", "ALERT_EMAIL"];
-const DISCOVERABLE = ["AMPLIFY_APP_ID", "TABLE_NAME", "REMINDER_FUNCTION"];
+const DISCOVERABLE = ["AMPLIFY_APP_ID", "TABLE_NAME", "TABLE_NAME_DEVELOP", "REMINDER_FUNCTION", "REMINDER_FUNCTION_DEVELOP"];
 const PLACEHOLDERS = ["DATASOURCE_UID", "ALERT_EMAIL", ...DISCOVERABLE];
 
 const missing = ALWAYS.filter((name) => !env[name]).concat(dryRun ? DISCOVERABLE.filter((name) => !env[name]) : []);
@@ -64,26 +65,31 @@ async function dimensionValues(namespace, metricName, dimensionKey) {
   return (rows ?? []).map((r) => (typeof r.value === "object" ? r.value?.value : (r.value ?? r.text))).filter(Boolean);
 }
 
-/** Fills in the production table, cart reminder and Amplify app from the names Amplify gives them. */
+/** Exactly one name in `names` must match, or the setup has changed and nothing is applied. */
+function only(names, pattern, what) {
+  const hits = names.filter((n) => pattern.test(n));
+  if (hits.length !== 1) throw new Error(`Expected one ${what} in CloudWatch, found ${hits.length}`);
+  return hits[0];
+}
+
+/**
+ * Fills in Objekt's Amplify app ID and its tables and cart reminders on main
+ * and develop, from the names Amplify gives them. The dashboard gets these as
+ * fixed values, so it can never show another project in the same account.
+ */
 async function discover() {
   if (DISCOVERABLE.every((name) => env[name])) return;
-  const tables = (await dimensionValues("AWS/DynamoDB", "ConsumedReadCapacityUnits", "TableName")).filter((t) =>
-    /^amplify-[a-z0-9]+-main-branch-.*StorefrontTable/.test(t),
-  );
-  if (!env.TABLE_NAME) {
-    if (tables.length !== 1) throw new Error(`Expected one main-branch storefront table in CloudWatch, found ${tables.length}`);
-    env.TABLE_NAME = tables[0];
-  }
+  const tables = await dimensionValues("AWS/DynamoDB", "ConsumedReadCapacityUnits", "TableName");
+  env.TABLE_NAME ??= only(tables, /^amplify-[a-z0-9]+-main-branch-.*StorefrontTable/, "main-branch storefront table");
   env.AMPLIFY_APP_ID ??= env.TABLE_NAME.match(/^amplify-([a-z0-9]+)-/)?.[1];
   if (!env.AMPLIFY_APP_ID) throw new Error("Could not work out the Amplify app ID");
-  if (!env.REMINDER_FUNCTION) {
-    // Amplify shortens the branch name in function names ("main" becomes "mai").
-    const prefix = new RegExp(`^amplify-${env.AMPLIFY_APP_ID}-mai.*cartreminder`, "i");
-    const fns = (await dimensionValues("AWS/Lambda", "Invocations", "FunctionName")).filter((f) => prefix.test(f));
-    if (fns.length !== 1) throw new Error(`Expected one main-branch cart reminder in CloudWatch, found ${fns.length}`);
-    env.REMINDER_FUNCTION = fns[0];
-  }
-  console.log("found: production table, cart reminder function and Amplify app");
+  const app = env.AMPLIFY_APP_ID;
+  env.TABLE_NAME_DEVELOP ??= only(tables, new RegExp(`^amplify-${app}-develop-branch-.*StorefrontTable`), "develop storefront table");
+  // Amplify shortens branch names in function names ("main" becomes "mai", "develop" "dev").
+  const fns = await dimensionValues("AWS/Lambda", "Invocations", "FunctionName");
+  env.REMINDER_FUNCTION ??= only(fns, new RegExp(`^amplify-${app}-mai.*cartreminder`, "i"), "main-branch cart reminder");
+  env.REMINDER_FUNCTION_DEVELOP ??= only(fns, new RegExp(`^amplify-${app}-dev.*cartreminder`, "i"), "develop cart reminder");
+  console.log("found: Amplify app, and the storefront table and cart reminder on main and develop");
 }
 
 /** Reads a JSON file from this folder, filling in ${NAME} placeholders. */

@@ -58,9 +58,9 @@
           "refId": "CloudWatchVariableQueryEditor-VariableQuery",
           "queryType": "dimensionValues",
           "region": "eu-north-1",
-          "namespace": "AWS/AmplifyHosting",
-          "metricName": "Requests",
-          "dimensionKey": "App",
+          "namespace": "AWS/DynamoDB",
+          "metricName": "ConsumedReadCapacityUnits",
+          "dimensionKey": "TableName",
           "dimensionFilters": {}
         },
         "definition": "",
@@ -70,12 +70,14 @@
         "sort": 1,
         "hide": 0,
         "current": {},
-        "options": []
+        "options": [],
+        "regex": "/^amplify-([a-z0-9]+)-main-branch-.*StorefrontTable.*/",
+        "description": "Objekt’s Amplify app ID, read from its main-branch DynamoDB table name. Amplify metrics cover main and develop together."
       },
       {
         "type": "query",
         "name": "table",
-        "label": "DynamoDB table",
+        "label": "DynamoDB table (main first)",
         "datasource": {
           "type": "cloudwatch",
           "uid": "${datasource}"
@@ -93,15 +95,17 @@
         "refresh": 1,
         "multi": false,
         "includeAll": false,
-        "sort": 1,
+        "sort": 2,
         "hide": 0,
         "current": {},
-        "options": []
+        "options": [],
+        "regex": "/^amplify-[a-z0-9]+-(main|develop)-branch-.*StorefrontTable.*/",
+        "description": "Objekt’s storefront tables only (main and develop). Other projects in the account are filtered out."
       },
       {
         "type": "query",
         "name": "function",
-        "label": "Lambda function",
+        "label": "Lambda function (main first)",
         "datasource": {
           "type": "cloudwatch",
           "uid": "${datasource}"
@@ -119,10 +123,12 @@
         "refresh": 1,
         "multi": false,
         "includeAll": false,
-        "sort": 1,
+        "sort": 2,
         "hide": 0,
         "current": {},
-        "options": []
+        "options": [],
+        "regex": "/^amplify-[a-z0-9]+-(mai|dev)-cartreminder.*/i",
+        "description": "Objekt’s cart reminder functions only (main and develop)."
       }
     ]
   },

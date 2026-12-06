@@ -14,7 +14,7 @@ No credentials, addresses or account-specific names are stored here. `apply.mjs`
 
 ## What the dashboard shows
 
-All metrics come from CloudWatch in eu-north-1. The dashboard picks the Amplify app, DynamoDB table and Lambda function from drop-downs, so it needs no editing.
+All metrics come from CloudWatch in eu-north-1. The dashboard picks the Amplify app, DynamoDB table and Lambda function from drop-downs, so it needs no editing. The drop-downs only list Objekt's resources (by the names Amplify generates), with the main branch first: other projects in the same AWS account are filtered out, and the app ID is read from the main-branch table's name.
 
 | Signal | Panels |
 |---|---|

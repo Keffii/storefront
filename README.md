@@ -1,5 +1,9 @@
 # Objekt: portfolio storefront
 
+[![CI](https://github.com/Keffii/storefront/actions/workflows/ci.yml/badge.svg?branch=main)](https://github.com/Keffii/storefront/actions/workflows/ci.yml?query=branch%3Amain)
+[![Release](https://img.shields.io/github/v/release/Keffii/storefront)](https://github.com/Keffii/storefront/releases/latest)
+[![Uptime](https://github.com/Keffii/storefront/actions/workflows/uptime.yml/badge.svg)](https://github.com/Keffii/storefront/actions/workflows/uptime.yml)
+
 **Live:** https://objekt.live
 
 A complete Swedish web shop for a made-up homeware brand, built as a portfolio project. It works like a real shop, except that payments run in Stripe's test mode and the products don't exist.
@@ -23,9 +27,98 @@ To try checkout, pay with the test card `4242 4242 4242 4242`, any future date a
 
 Next.js 15 (App Router, TypeScript) on AWS Amplify Gen 2, with DynamoDB, Cognito, S3 and CloudFront, SES for email and CloudWatch alarms. Payments go through Stripe Checkout and signed webhooks.
 
-GitHub Actions runs the Vitest unit tests, Playwright end-to-end and visual tests, and Lighthouse CI.
+Around it: GitHub Actions, Docker, Helm, kind, Trivy, cosign, GitHub Container Registry, Grafana Cloud and Dependabot.
 
-Operations: the [runbook](docs/runbook.md) covers rollback, failed deploys and outages, and there is a [postmortem template](docs/postmortem-template.md).
+```mermaid
+flowchart LR
+  browser[Browser] --> cdn[Amplify hosting / CloudFront]
+  cdn --> app[Next.js server rendering]
+  app --> ddb[(DynamoDB)]
+  app --> cognito[Cognito]
+  app --> s3[S3]
+  app --> ses[SES email]
+  app -->|Checkout| stripe[Stripe]
+  stripe -->|signed webhooks| app
+  app -. metrics .-> cw[CloudWatch]
+  cw -->|read-only IAM role| grafana[Grafana Cloud]
+```
+
+## Pipeline
+
+```mermaid
+flowchart TD
+  pr[Pull request] --> ci
+  pr --> dr[Dependency review]
+  pr --> cont
+
+  subgraph ci [CI: ci.yml]
+    direction LR
+    trivy[Trivy scan] --> lint[Lint, types] --> unit[Unit tests] --> build[Build] --> e2e[E2E, visual] --> lh[Lighthouse]
+  end
+
+  subgraph cont [Container: container.yml]
+    direction LR
+    img[Build image] --> scan[Trivy scan, SBOM] --> kind[Helm on kind]
+  end
+
+  ci -->|green| dev[Merge into develop]
+  dev -->|CI passes| testsite[Test site deploy]
+  dev --> pub[Publish to GHCR, cosign sign]
+  dev --> relpr[Release PR: develop to main]
+  relpr -->|test check required| main[main, protected]
+  main -->|CI passes| live[objekt.live deploy]
+  main --> pub
+  main --> tag[Tag and GitHub Release]
+  tag --> sbom[SBOM attached by release-sbom.yml]
+
+  subgraph mon [Monitoring]
+    uptime[uptime.yml every 15 min]
+    alerts[Grafana email alerts]
+  end
+
+  live -.-> uptime
+  testsite -.-> uptime
+  live -.-> alerts
+```
+
+Every pull request runs [CI](.github/workflows/ci.yml): a Trivy scan of the production dependencies (fails on fixable high or critical issues), lint, type-check, Vitest unit tests, a production build, Playwright end-to-end and visual tests, Lighthouse budgets, and GitHub's dependency review. Each run also saves a CycloneDX SBOM.
+
+- Every action is pinned to a commit SHA, and each workflow and job only gets the permissions it needs (read-only unless it says otherwise).
+- Dependabot opens weekly updates for npm packages, the pinned actions and the Dockerfile's base images.
+- Branches: feature branches merge into `develop`, which deploys to a test site. Releases merge `develop` into `main`, which deploys to objekt.live. `main` is protected: changes need a pull request and a passing `test` check. Deploys only start when that check passes.
+- A release gets a tag and a GitHub Release, and [release-sbom.yml](.github/workflows/release-sbom.yml) attaches a CycloneDX SBOM of the production dependencies to it.
+
+## Container and Kubernetes
+
+Amplify hosts the shop. The same app also builds as a container image, as an extra artifact that runs on a laptop or any Kubernetes cluster.
+
+- The [Dockerfile](Dockerfile) is a multi-stage build on a distroless Node.js 22 image, pinned by digest. It runs as a non-root user, keeps the app files read-only and has a healthcheck on `/api/health`. No secrets go into the image.
+- [container.yml](.github/workflows/container.yml) builds the image on every pull request, scans it with Trivy, writes a CycloneDX SBOM and smoke-tests it. Pushes to `develop` and `main` publish it to `ghcr.io/keffii/storefront`, sign it keyless with cosign through GitHub OIDC, and attach the SBOM as a signed attestation.
+
+```sh
+docker run --rm -p 3000:3000 --read-only --tmpfs /app/.next/cache \
+  -e RECEIPT_SECRET="$(openssl rand -hex 24)" ghcr.io/keffii/storefront:main
+
+cosign verify ghcr.io/keffii/storefront:main \
+  --certificate-identity-regexp '^https://github.com/Keffii/storefront/\.github/workflows/container\.yml@refs/heads/(main|develop)$' \
+  --certificate-oidc-issuer https://token.actions.githubusercontent.com
+```
+
+Without backend settings the image runs in demo mode: the catalog comes from the data files, and checkout, accounts and admin say they aren't configured.
+
+The Helm chart in [deploy/helm/objekt](deploy/helm/objekt) sets resource requests and limits, a readiness probe on `/api/health` with liveness and startup probes on the port, a read-only root filesystem, a NetworkPolicy and an optional Ingress. In CI it is linted, installed on a kind cluster and smoke-tested. [deploy/README.md](deploy/README.md) shows how to run both locally.
+
+## Monitoring
+
+- [`/api/health`](https://objekt.live/api/health) returns the deployed commit and a database check (one cheap DynamoDB read with a short timeout). It answers 200 when the shop can serve and 503 when the database is unreachable.
+- [uptime.yml](.github/workflows/uptime.yml) runs every 15 minutes from `main`, checks the home page and `/api/health` on objekt.live and the test site, opens an issue when a check fails and closes it on recovery.
+- Grafana Cloud reads CloudWatch by assuming a read-only IAM role, so Grafana stores no AWS keys. The golden-signals dashboard (latency, traffic, errors, saturation), the alert rules and the email contact point are code in [ops/grafana](ops/grafana), applied by [grafana.yml](.github/workflows/grafana.yml). The latency alerts fire on p50 over 1 s and p95 over 8 s, so a single cold start doesn't trigger them. [ops/grafana/README.md](ops/grafana/README.md) lists every panel and rule.
+
+![Grafana golden-signals dashboard: requests, 5xx errors, p95 latency, Amplify time to first byte and DynamoDB latency](docs/screenshots/grafana.webp)
+
+## Operations
+
+The [runbook](docs/runbook.md) covers rollback, failed deploys and outages. There is a [postmortem template](docs/postmortem-template.md) and a written [broken-deploy drill](docs/drills/2026-11-broken-deploy.md).
 
 ## Run locally
 

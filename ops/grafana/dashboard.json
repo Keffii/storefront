@@ -1,7 +1,7 @@
 {
   "uid": "objekt-golden-signals",
   "title": "Objekt: golden signals",
-  "description": "Latency, traffic, errors and saturation for objekt.live: Amplify Hosting, DynamoDB, the cart reminder Lambda and the app's own CloudWatch metrics. Source: ops/grafana/dashboard.json in Keffii/storefront.",
+  "description": "Latency, traffic, errors and saturation for objekt.live: Amplify Hosting, DynamoDB, the cart reminder Lambda and the app's own CloudWatch metrics. Amplify metrics cover objekt.live and the test site together. Source: ops/grafana/dashboard.json in Keffii/storefront.",
   "tags": [
     "objekt",
     "golden-signals",
@@ -47,82 +47,30 @@
         "refresh": 1
       },
       {
-        "type": "query",
-        "name": "amplify_app",
-        "label": "Amplify app",
-        "datasource": {
-          "type": "cloudwatch",
-          "uid": "${datasource}"
-        },
-        "query": {
-          "refId": "CloudWatchVariableQueryEditor-VariableQuery",
-          "queryType": "dimensionValues",
-          "region": "eu-north-1",
-          "namespace": "AWS/AmplifyHosting",
-          "metricName": "Requests",
-          "dimensionKey": "App",
-          "dimensionFilters": {}
-        },
-        "definition": "",
-        "refresh": 1,
-        "multi": false,
-        "includeAll": false,
-        "sort": 1,
-        "hide": 0,
-        "current": {},
-        "options": []
-      },
-      {
-        "type": "query",
-        "name": "table",
+        "type": "custom",
+        "name": "storefront_table",
         "label": "DynamoDB table",
-        "datasource": {
-          "type": "cloudwatch",
-          "uid": "${datasource}"
-        },
-        "query": {
-          "refId": "CloudWatchVariableQueryEditor-VariableQuery",
-          "queryType": "dimensionValues",
-          "region": "eu-north-1",
-          "namespace": "AWS/DynamoDB",
-          "metricName": "ConsumedReadCapacityUnits",
-          "dimensionKey": "TableName",
-          "dimensionFilters": {}
-        },
-        "definition": "",
-        "refresh": 1,
+        "description": "Objekt's storefront table per branch, filled in by ops/grafana/apply.mjs.",
+        "query": "main : ${TABLE_NAME}, develop : ${TABLE_NAME_DEVELOP}",
+        "options": [],
+        "current": {},
         "multi": false,
         "includeAll": false,
-        "sort": 1,
-        "hide": 0,
-        "current": {},
-        "options": []
+        "allowCustomValue": false,
+        "hide": 0
       },
       {
-        "type": "query",
-        "name": "function",
-        "label": "Lambda function",
-        "datasource": {
-          "type": "cloudwatch",
-          "uid": "${datasource}"
-        },
-        "query": {
-          "refId": "CloudWatchVariableQueryEditor-VariableQuery",
-          "queryType": "dimensionValues",
-          "region": "eu-north-1",
-          "namespace": "AWS/Lambda",
-          "metricName": "Invocations",
-          "dimensionKey": "FunctionName",
-          "dimensionFilters": {}
-        },
-        "definition": "",
-        "refresh": 1,
+        "type": "custom",
+        "name": "reminder_function",
+        "label": "Cart reminder",
+        "description": "Objekt's cart reminder Lambda per branch, filled in by ops/grafana/apply.mjs.",
+        "query": "main : ${REMINDER_FUNCTION}, develop : ${REMINDER_FUNCTION_DEVELOP}",
+        "options": [],
+        "current": {},
         "multi": false,
         "includeAll": false,
-        "sort": 1,
-        "hide": 0,
-        "current": {},
-        "options": []
+        "allowCustomValue": false,
+        "hide": 0
       }
     ]
   },
@@ -173,7 +121,7 @@
           "namespace": "AWS/AmplifyHosting",
           "metricName": "Requests",
           "dimensions": {
-            "App": "$amplify_app"
+            "App": "${AMPLIFY_APP_ID}"
           },
           "matchExact": true,
           "statistic": "Sum",
@@ -241,7 +189,7 @@
           "namespace": "AWS/AmplifyHosting",
           "metricName": "5xxErrors",
           "dimensions": {
-            "App": "$amplify_app"
+            "App": "${AMPLIFY_APP_ID}"
           },
           "matchExact": true,
           "statistic": "Sum",
@@ -287,7 +235,7 @@
       "type": "stat",
       "id": 4,
       "title": "p95 latency",
-      "description": "Time to first byte at Amplify, 95th percentile, worst 5-minute window.",
+      "description": "Time to first byte at Amplify, 95th percentile, worst 5-minute window. Yellow from 2 s; red from 8 s, where the p95 alert fires (cold starts reach about 6 s).",
       "datasource": {
         "type": "cloudwatch",
         "uid": "${datasource}"
@@ -313,7 +261,7 @@
           "namespace": "AWS/AmplifyHosting",
           "metricName": "Latency",
           "dimensions": {
-            "App": "$amplify_app"
+            "App": "${AMPLIFY_APP_ID}"
           },
           "matchExact": true,
           "statistic": "p95",
@@ -333,12 +281,12 @@
                 "value": null
               },
               {
-                "color": "orange",
-                "value": 1
+                "color": "yellow",
+                "value": 2
               },
               {
                 "color": "red",
-                "value": 2
+                "value": 8
               }
             ]
           },
@@ -442,7 +390,7 @@
       "type": "timeseries",
       "id": 7,
       "title": "Amplify time to first byte",
-      "description": "p50, p95 and max of Amplify's Latency metric (server time, excludes the visitor's network).",
+      "description": "p50, p95 and max of Amplify's Latency metric (server time, excludes the visitor's network). Dashed lines at 2 s and 8 s; the p95 alert fires above 8 s for 15 minutes, the p50 alert above 1 s.",
       "datasource": {
         "type": "cloudwatch",
         "uid": "${datasource}"
@@ -468,7 +416,7 @@
           "namespace": "AWS/AmplifyHosting",
           "metricName": "Latency",
           "dimensions": {
-            "App": "$amplify_app"
+            "App": "${AMPLIFY_APP_ID}"
           },
           "matchExact": true,
           "statistic": "p50",
@@ -491,7 +439,7 @@
           "namespace": "AWS/AmplifyHosting",
           "metricName": "Latency",
           "dimensions": {
-            "App": "$amplify_app"
+            "App": "${AMPLIFY_APP_ID}"
           },
           "matchExact": true,
           "statistic": "p95",
@@ -514,7 +462,7 @@
           "namespace": "AWS/AmplifyHosting",
           "metricName": "Latency",
           "dimensions": {
-            "App": "$amplify_app"
+            "App": "${AMPLIFY_APP_ID}"
           },
           "matchExact": true,
           "statistic": "Maximum",
@@ -547,8 +495,12 @@
                 "value": null
               },
               {
-                "color": "red",
+                "color": "yellow",
                 "value": 2
+              },
+              {
+                "color": "red",
+                "value": 8
               }
             ]
           }
@@ -597,7 +549,7 @@
           "namespace": "AWS/DynamoDB",
           "metricName": "SuccessfulRequestLatency",
           "dimensions": {
-            "TableName": "$table",
+            "TableName": "$storefront_table",
             "Operation": "*"
           },
           "matchExact": false,
@@ -677,7 +629,7 @@
           "namespace": "AWS/Lambda",
           "metricName": "Duration",
           "dimensions": {
-            "FunctionName": "$function"
+            "FunctionName": "$reminder_function"
           },
           "matchExact": true,
           "statistic": "Average",
@@ -700,7 +652,7 @@
           "namespace": "AWS/Lambda",
           "metricName": "Duration",
           "dimensions": {
-            "FunctionName": "$function"
+            "FunctionName": "$reminder_function"
           },
           "matchExact": true,
           "statistic": "Maximum",
@@ -792,7 +744,7 @@
           "namespace": "AWS/AmplifyHosting",
           "metricName": "Requests",
           "dimensions": {
-            "App": "$amplify_app"
+            "App": "${AMPLIFY_APP_ID}"
           },
           "matchExact": true,
           "statistic": "Sum",
@@ -871,7 +823,7 @@
           "namespace": "AWS/DynamoDB",
           "metricName": "ConsumedReadCapacityUnits",
           "dimensions": {
-            "TableName": "$table"
+            "TableName": "$storefront_table"
           },
           "matchExact": true,
           "statistic": "Sum",
@@ -894,7 +846,7 @@
           "namespace": "AWS/DynamoDB",
           "metricName": "ConsumedWriteCapacityUnits",
           "dimensions": {
-            "TableName": "$table"
+            "TableName": "$storefront_table"
           },
           "matchExact": true,
           "statistic": "Sum",
@@ -973,7 +925,7 @@
           "namespace": "AWS/AmplifyHosting",
           "metricName": "BytesDownloaded",
           "dimensions": {
-            "App": "$amplify_app"
+            "App": "${AMPLIFY_APP_ID}"
           },
           "matchExact": true,
           "statistic": "Sum",
@@ -1052,7 +1004,7 @@
           "namespace": "AWS/Lambda",
           "metricName": "Invocations",
           "dimensions": {
-            "FunctionName": "$function"
+            "FunctionName": "$reminder_function"
           },
           "matchExact": true,
           "statistic": "Sum",
@@ -1131,7 +1083,7 @@
           "namespace": "AWS/DynamoDB",
           "metricName": "SuccessfulRequestLatency",
           "dimensions": {
-            "TableName": "$table",
+            "TableName": "$storefront_table",
             "Operation": "*"
           },
           "matchExact": false,
@@ -1224,7 +1176,7 @@
           "namespace": "AWS/AmplifyHosting",
           "metricName": "4xxErrors",
           "dimensions": {
-            "App": "$amplify_app"
+            "App": "${AMPLIFY_APP_ID}"
           },
           "matchExact": true,
           "statistic": "Sum",
@@ -1247,7 +1199,7 @@
           "namespace": "AWS/AmplifyHosting",
           "metricName": "5xxErrors",
           "dimensions": {
-            "App": "$amplify_app"
+            "App": "${AMPLIFY_APP_ID}"
           },
           "matchExact": true,
           "statistic": "Sum",
@@ -1326,7 +1278,7 @@
           "namespace": "AWS/AmplifyHosting",
           "metricName": "Requests",
           "dimensions": {
-            "App": "$amplify_app"
+            "App": "${AMPLIFY_APP_ID}"
           },
           "matchExact": true,
           "statistic": "Sum",
@@ -1348,7 +1300,7 @@
           "namespace": "AWS/AmplifyHosting",
           "metricName": "5xxErrors",
           "dimensions": {
-            "App": "$amplify_app"
+            "App": "${AMPLIFY_APP_ID}"
           },
           "matchExact": true,
           "statistic": "Sum",
@@ -1544,7 +1496,7 @@
           "namespace": "AWS/Lambda",
           "metricName": "Errors",
           "dimensions": {
-            "FunctionName": "$function"
+            "FunctionName": "$reminder_function"
           },
           "matchExact": true,
           "statistic": "Sum",
@@ -1623,7 +1575,7 @@
           "namespace": "AWS/DynamoDB",
           "metricName": "SystemErrors",
           "dimensions": {
-            "TableName": "$table",
+            "TableName": "$storefront_table",
             "Operation": "*"
           },
           "matchExact": false,
@@ -1737,7 +1689,7 @@
           "namespace": "AWS/Lambda",
           "metricName": "ConcurrentExecutions",
           "dimensions": {
-            "FunctionName": "$function"
+            "FunctionName": "$reminder_function"
           },
           "matchExact": true,
           "statistic": "Maximum",
@@ -1837,7 +1789,7 @@
           "namespace": "AWS/Lambda",
           "metricName": "Throttles",
           "dimensions": {
-            "FunctionName": "$function"
+            "FunctionName": "$reminder_function"
           },
           "matchExact": true,
           "statistic": "Sum",
@@ -1937,7 +1889,7 @@
           "namespace": "AWS/DynamoDB",
           "metricName": "ThrottledRequests",
           "dimensions": {
-            "TableName": "$table",
+            "TableName": "$storefront_table",
             "Operation": "*"
           },
           "matchExact": false,
@@ -1961,7 +1913,7 @@
           "namespace": "AWS/DynamoDB",
           "metricName": "ReadThrottleEvents",
           "dimensions": {
-            "TableName": "$table"
+            "TableName": "$storefront_table"
           },
           "matchExact": true,
           "statistic": "Sum",
@@ -1984,7 +1936,7 @@
           "namespace": "AWS/DynamoDB",
           "metricName": "WriteThrottleEvents",
           "dimensions": {
-            "TableName": "$table"
+            "TableName": "$storefront_table"
           },
           "matchExact": true,
           "statistic": "Sum",
@@ -2063,7 +2015,7 @@
           "namespace": "AWS/AmplifyHosting",
           "metricName": "TokensConsumed",
           "dimensions": {
-            "App": "$amplify_app"
+            "App": "${AMPLIFY_APP_ID}"
           },
           "matchExact": true,
           "statistic": "Sum",

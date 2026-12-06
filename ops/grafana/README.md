@@ -14,7 +14,7 @@ No credentials, addresses or account-specific names are stored here. `apply.mjs`
 
 ## What the dashboard shows
 
-All metrics come from CloudWatch in eu-north-1. The dashboard picks the Amplify app, DynamoDB table and Lambda function from drop-downs, so it needs no editing.
+All metrics come from CloudWatch in eu-north-1. `apply.mjs` writes Objekt's Amplify app ID into the panels, and the **DynamoDB table** and **Cart reminder** drop-downs offer only `main` (the default) and `develop`. Other projects in the same AWS account can't be picked, and an old `var-` value in a link is ignored. The names are filled in when the dashboard is applied, not stored in the repo.
 
 | Signal | Panels |
 |---|---|
@@ -80,7 +80,7 @@ The role can only read metrics (`cloudwatch:GetMetricData`, `cloudwatch:ListMetr
 | `GRAFANA_DATASOURCE_UID` | The uid at the end of the CloudWatch data source's URL |
 | `ALERT_EMAIL` | Where alerts go |
 
-The production table, cart reminder function and Amplify app ID aren't secrets you set: `apply.mjs` finds them through the CloudWatch data source from the names Amplify gives main-branch resources, and never prints them. Pull requests that touch these files run `apply.mjs --check`, which uses the same access read-only and writes nothing. Without `GRAFANA_TOKEN` the workflow does nothing.
+The tables, cart reminder functions and Amplify app ID aren't secrets you set: `apply.mjs` finds them through the CloudWatch data source from the names Amplify gives the main and develop resources, and never prints them. Pull requests that touch these files run `apply.mjs --check`, which uses the same access read-only and writes nothing. Without `GRAFANA_TOKEN` the workflow does nothing.
 
 **From a terminal.**
 
@@ -95,7 +95,7 @@ node ops/grafana/apply.mjs --check     # read-only first
 node ops/grafana/apply.mjs
 ```
 
-`--dry-run` works offline but needs `AMPLIFY_APP_ID`, `TABLE_NAME` and `REMINDER_FUNCTION` set by hand. Find them with:
+`--dry-run` works offline but needs `AMPLIFY_APP_ID`, `TABLE_NAME`, `TABLE_NAME_DEVELOP`, `REMINDER_FUNCTION` and `REMINDER_FUNCTION_DEVELOP` set by hand. Find them with:
 
 ```sh
 aws amplify list-apps --profile storefront --query "apps[].{name:name,id:appId}"

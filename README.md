@@ -45,6 +45,42 @@ flowchart LR
 
 ## Pipeline
 
+```mermaid
+flowchart TD
+  pr[Pull request] --> ci
+  pr --> dr[Dependency review]
+  pr --> cont
+
+  subgraph ci [CI: ci.yml]
+    direction LR
+    trivy[Trivy scan] --> lint[Lint, types] --> unit[Unit tests] --> build[Build] --> e2e[E2E, visual] --> lh[Lighthouse]
+  end
+
+  subgraph cont [Container: container.yml]
+    direction LR
+    img[Build image] --> scan[Trivy scan, SBOM] --> kind[Helm on kind]
+  end
+
+  ci -->|green| dev[Merge into develop]
+  dev -->|CI passes| testsite[Test site deploy]
+  dev --> pub[Publish to GHCR, cosign sign]
+  dev --> relpr[Release PR: develop to main]
+  relpr -->|test check required| main[main, protected]
+  main -->|CI passes| live[objekt.live deploy]
+  main --> pub
+  main --> tag[Tag and GitHub Release]
+  tag --> sbom[SBOM attached by release-sbom.yml]
+
+  subgraph mon [Monitoring]
+    uptime[uptime.yml every 15 min]
+    alerts[Grafana email alerts]
+  end
+
+  live -.-> uptime
+  testsite -.-> uptime
+  live -.-> alerts
+```
+
 Every pull request runs [CI](.github/workflows/ci.yml): a Trivy scan of the production dependencies (fails on fixable high or critical issues), lint, type-check, Vitest unit tests, a production build, Playwright end-to-end and visual tests, Lighthouse budgets, and GitHub's dependency review. Each run also saves a CycloneDX SBOM.
 
 - Every action is pinned to a commit SHA, and each workflow and job only gets the permissions it needs (read-only unless it says otherwise).
@@ -78,7 +114,7 @@ The Helm chart in [deploy/helm/objekt](deploy/helm/objekt) sets resource request
 - [uptime.yml](.github/workflows/uptime.yml) runs every 15 minutes from `main`, checks the home page and `/api/health` on objekt.live and the test site, opens an issue when a check fails and closes it on recovery.
 - Grafana Cloud reads CloudWatch by assuming a read-only IAM role, so Grafana stores no AWS keys. The golden-signals dashboard (latency, traffic, errors, saturation), the alert rules and the email contact point are code in [ops/grafana](ops/grafana), applied by [grafana.yml](.github/workflows/grafana.yml). The latency alerts fire on p50 over 1 s and p95 over 8 s, so a single cold start doesn't trigger them. [ops/grafana/README.md](ops/grafana/README.md) lists every panel and rule.
 
-<!-- TODO: dashboard screenshot (docs/screenshots/grafana.png) -->
+![Grafana golden-signals dashboard: requests, 5xx errors, p95 latency, Amplify time to first byte and DynamoDB latency](docs/screenshots/grafana.webp)
 
 ## Operations
 

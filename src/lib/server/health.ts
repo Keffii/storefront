@@ -35,7 +35,7 @@ export async function checkDatabase(timeoutMs = DB_TIMEOUT_MS): Promise<DbStatus
 }
 
 export async function healthReport(now = new Date()): Promise<HealthReport> {
-  const dbStatus = await checkDb();
+  const dbStatus = await checkDatabase();
   return {
     status: dbStatus === "unreachable" ? "degraded" : "ok",
     commit: process.env.BUILD_COMMIT || "unknown",

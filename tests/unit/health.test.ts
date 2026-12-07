@@ -54,8 +54,8 @@ describe("/api/health", () => {
 
   it("reads with a timeout so a hung database can't hang the check", async () => {
     send.mockResolvedValue({});
-    const { checkDb } = await import("@/lib/server/health");
-    await checkDb();
+    const { checkDatabase } = await import("@/lib/server/health");
+    await checkDatabase();
     const options = send.mock.calls[0][1] as { abortSignal: AbortSignal };
     expect(options.abortSignal).toBeInstanceOf(AbortSignal);
   });
@@ -75,8 +75,8 @@ describe("/api/health", () => {
     send.mockImplementation((_cmd, { abortSignal }: { abortSignal: AbortSignal }) =>
       new Promise((_, reject) => abortSignal.addEventListener("abort", () => reject(abortSignal.reason))),
     );
-    const { checkDb } = await import("@/lib/server/health");
-    await expect(checkDb(20)).resolves.toBe("unreachable");
+    const { checkDatabase } = await import("@/lib/server/health");
+    await expect(checkDatabase(20)).resolves.toBe("unreachable");
   });
 
   it("is healthy without a database (local, CI and container demo mode)", async () => {

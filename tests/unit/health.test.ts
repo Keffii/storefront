@@ -37,6 +37,21 @@ describe("/api/health", () => {
     expect(Number.isNaN(Date.parse(body.timestamp))).toBe(false);
   });
 
+  it("answers HEAD with the same status code and no body", async () => {
+    const { HEAD } = await import("@/app/api/health/route");
+
+    send.mockResolvedValue({});
+    const ok = await HEAD();
+    expect(ok.status).toBe(200);
+    expect(await ok.text()).toBe("");
+
+    send.mockRejectedValue(Object.assign(new Error("boom"), { name: "TimeoutError" }));
+    const down = await HEAD();
+    expect(down.status).toBe(503);
+    expect(down.headers.get("cache-control")).toContain("no-store");
+    expect(await down.text()).toBe("");
+  });
+
   it("reads with a timeout so a hung database can't hang the check", async () => {
     send.mockResolvedValue({});
     const { checkDb } = await import("@/lib/server/health");

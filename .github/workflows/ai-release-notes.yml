@@ -16,7 +16,7 @@ name: AI release notes
 on:
   pull_request:
     types: [opened, synchronize, reopened, ready_for_review]
-    branches: [main]
+    branches: [test/release-base] # THROWAWAY TEST: a snapshot of main
 
 permissions:
   contents: read
@@ -28,7 +28,7 @@ concurrency:
 jobs:
   notes:
     if: >-
-      github.event.pull_request.head.ref == 'develop' &&
+      github.event.pull_request.head.ref == 'test/release-notes-run' &&
       github.event.pull_request.head.repo.full_name == github.repository
     runs-on: ubuntu-latest
     timeout-minutes: 6

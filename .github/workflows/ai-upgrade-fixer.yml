@@ -87,7 +87,7 @@ jobs:
           dep="${BASH_REMATCH[1]}" old="${BASH_REMATCH[2]}" new="${BASH_REMATCH[3]}"
           [ "$old" != "$new" ] || skip "Not a major version update"
           echo "Fixing #$pr: $dep $old -> $new"
-          { echo "pr=$pr"; echo "dep=$dep"; echo "old=$old"; echo "new=$new"; } >> "$GITHUB_OUTPUT"
+          { echo "skip=false"; echo "pr=$pr"; echo "dep=$dep"; echo "old=$old"; echo "new=$new"; } >> "$GITHUB_OUTPUT"
 
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         if: steps.gate.outputs.skip != 'true'

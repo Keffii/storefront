@@ -20,8 +20,8 @@ name: AI upgrade fixer
 #   executes no project code) and read-only git commands; it can't run
 #   npm scripts, tests or the build, so code it edits never runs while it
 #   holds the key. A separate step without the key runs lint, type-check,
-#   unit tests and the build, refuses changes to .github/ or to the npm
-#   scripts, and saves the change as a patch.
+#   unit tests and the build, refuses changes to .github/, package.json
+#   and package-lock.json, and saves the change as a patch.
 # - `publish` has the write token but runs no project code: it applies the
 #   patch, pushes it and comments.
 # Without the ANTHROPIC_API_KEY secret nothing runs.
@@ -155,8 +155,8 @@ jobs:
 
             Rules:
             - Change the project's code or config for the new version. Don't downgrade or pin the package back,
-              don't touch .github/, and don't edit package.json or package-lock.json unless the new version
-              needs another package changed with it.
+              and don't touch .github/, package.json or package-lock.json (changes there are never pushed).
+              If the new version needs another package changed with it, say so in the summary instead.
             - Don't silence failures: no skipped tests, no `@ts-ignore`, no disabled lint rules, no weaker assertions.
             - You can type-check with `node_modules/.bin/tsc --noEmit -p .`. You can't run lint, tests or the build:
               the workflow runs `npm run lint`, `npm run typecheck`, `npm test` and `npm run build` on your change
@@ -183,10 +183,8 @@ jobs:
           files=$(git diff --cached --name-only --no-renames)
           [ -n "$files" ] || result none
           if printf '%s\n' "$files" | grep -q '^\.github/'; then result workflows; fi
-          if printf '%s\n' "$files" | grep -qx 'package.json' &&
-             [ "$(git show HEAD:package.json | jq -cS .scripts)" != "$(jq -cS .scripts package.json)" ]; then
-            result scripts
-          fi
+          # Dependency changes would be pushed without being installed and tested here, so never push them.
+          if printf '%s\n' "$files" | grep -qxE 'package(-lock)?\.json'; then result deps; fi
           # Claude's word isn't enough: run the checks again before pushing.
           if ! { npm run lint && npm run typecheck && npm test && npm run build; } > "$RUNNER_TEMP/checks.log" 2>&1; then
             result failed
@@ -258,7 +256,7 @@ jobs:
             pass) ;;
             none) comment "**No fix pushed.** Claude didn't change any files."; exit 0 ;;
             workflows) comment "**No fix pushed.** The change touched \`.github/\`, which this workflow never pushes."; exit 0 ;;
-            scripts) comment "**No fix pushed.** The change edited the scripts in \`package.json\`, which this workflow never pushes."; exit 0 ;;
+            deps) comment "**No fix pushed.** The change edited \`package.json\` or \`package-lock.json\`, which this workflow never pushes. A person needs to make that change."; exit 0 ;;
             failed)
               summary="$summary"$'\n\n'"**Checks run by the workflow failed** (end of the output):"$'\n```\n'"$(cat "$out/checks-tail.txt" 2>/dev/null)"$'\n```'
               comment "**No fix pushed.** The checks still fail after Claude's change."; exit 0 ;;

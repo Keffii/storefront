@@ -18,7 +18,7 @@ export interface HealthReport {
   checks: { db: DbStatus };
 }
 
-export async function checkDb(timeoutMs = DB_TIMEOUT_MS): Promise<DbStatus> {
+export async function checkDatabase(timeoutMs = DB_TIMEOUT_MS): Promise<DbStatus> {
   // Locally, in CI and in the container demo there is no table: the shop
   // runs on its data files, so that is healthy, not an outage.
   if (!isDbConfigured()) return "not_configured";

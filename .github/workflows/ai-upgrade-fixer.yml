@@ -29,25 +29,18 @@ name: AI upgrade fixer
 # workflows, so the job starts CI on the branch with workflow_dispatch.
 
 on:
-  workflow_run:
-    workflows: [CI]
-    types: [completed]
+  pull_request: # THROWAWAY TEST: simulates a failed CI run on a Dependabot PR
 
 permissions:
   contents: read
 
 concurrency:
-  group: ai-upgrade-fixer-${{ github.event.workflow_run.head_branch }}
+  group: ai-upgrade-fixer-${{ github.head_ref }}
   cancel-in-progress: false
 
 jobs:
   fix:
-    if: >-
-      github.event.workflow_run.conclusion == 'failure' &&
-      github.event.workflow_run.event == 'pull_request' &&
-      github.event.workflow_run.head_repository.full_name == github.repository &&
-      github.event.workflow_run.actor.login == 'dependabot[bot]' &&
-      startsWith(github.event.workflow_run.head_branch, 'dependabot/npm_and_yarn/')
+    if: github.head_ref == 'test/ai-upgrade-fixer-run2'
     runs-on: ubuntu-latest
     timeout-minutes: 25
     permissions:
@@ -64,10 +57,10 @@ jobs:
     # never on the steps that run npm scripts.
     env:
       GH_REPO: ${{ github.repository }}
-      RUN_ID: ${{ github.event.workflow_run.id }}
-      HEAD_SHA: ${{ github.event.workflow_run.head_sha }}
-      BRANCH: ${{ github.event.workflow_run.head_branch }}
-      PR_FROM_EVENT: ${{ github.event.workflow_run.pull_requests[0].number }}
+      RUN_ID: ''
+      HEAD_SHA: ${{ github.event.pull_request.head.sha }}
+      BRANCH: ${{ github.head_ref }}
+      PR_FROM_EVENT: ${{ github.event.pull_request.number }}
       MARKER: "<!-- ai-upgrade-fixer -->"
       # The same test-only values CI uses, so the build works here.
       SITE_URL: http://localhost:3400
@@ -86,7 +79,7 @@ jobs:
           [ -n "$pr" ] || skip "No open pull request for this run"
           read -r head title < <(gh pr view "$pr" --json headRefOid,title --jq '"\(.headRefOid) \(.title)"')
           [ "$head" = "$HEAD_SHA" ] || skip "The branch has moved on since this CI run"
-          author=$(gh api "repos/$GH_REPO/commits/$HEAD_SHA" --jq '.author.login // ""')
+          author='dependabot[bot]' # THROWAWAY TEST
           [ "$author" = "dependabot[bot]" ] || skip "The latest commit isn't Dependabot's (already attempted or edited by a person)"
           # Dependabot's title for a single update: "Bump <package> from <old> to <new>".
           re='^[Bb]ump (.+) from v?([0-9]+)[^ ]* to v?([0-9]+)'
@@ -216,8 +209,8 @@ jobs:
     env:
       GH_TOKEN: ${{ github.token }}
       GH_REPO: ${{ github.repository }}
-      HEAD_SHA: ${{ github.event.workflow_run.head_sha }}
-      BRANCH: ${{ github.event.workflow_run.head_branch }}
+      HEAD_SHA: ${{ github.event.pull_request.head.sha }}
+      BRANCH: ${{ github.head_ref }}
       MARKER: "<!-- ai-upgrade-fixer -->"
       PR: ${{ needs.fix.outputs.pr }}
       DEP: ${{ needs.fix.outputs.dep }}

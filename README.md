@@ -56,12 +56,15 @@ Every pull request runs [CI](.github/workflows/ci.yml): a Trivy scan of the prod
 
 ### AI agents
 
-Two Claude agents comment on pull requests. They only comment: they can't push, approve, merge or deploy, and the `test` check, the protected `main` branch and a person merging still decide what ships.
+Claude agents comment on pull requests and incident issues. Apart from the upgrade fixer, which can push a fix to a Dependabot branch, they only comment. None of them can approve, merge or deploy, and the `test` check, the protected `main` branch and a person merging still decide what ships.
 
 - **AI review** ([ai-review.yml](.github/workflows/ai-review.yml)) reviews each pull request against the project's rules in [.github/ai-review.md](.github/ai-review.md) (server-side prices, verified and idempotent Stripe webhooks, stock that can't go below zero, no secrets, accessibility, tests for new behaviour) and leaves inline comments and a summary. It can read the code and the diff but can't run commands.
 - **AI CI triage** ([ai-ci-triage.yml](.github/workflows/ai-ci-triage.yml)) runs when CI fails on a pull request. It reads the failed logs and the diff as text, never checks out or runs the pull request's code, and keeps one comment up to date with the likely cause, a classification (real bug, flaky test, infrastructure, dependency) and a suggested fix.
+- **AI incident triage** ([ai-incident-triage.yml](.github/workflows/ai-incident-triage.yml)) runs when an outage or alert issue opens: the uptime check's "Site down" issue, a "Grafana alert" issue, or an issue someone labels `incident`. It reads the issue, the live `/api/health` answers, the latest commits and the recent deploy runs, and comments once with the likely cause, what to check in the runbook and whether to roll back. It can't reach AWS and never deploys or rolls back.
+- **AI upgrade fixer** ([ai-upgrade-fixer.yml](.github/workflows/ai-upgrade-fixer.yml)) runs when CI fails on a Dependabot pull request that raises one npm package by a major version. Claude updates the code for the new version, and the workflow runs lint, type-check, unit tests and the build again. If they pass, it pushes the fix to the Dependabot branch and restarts CI; if not, it comments with what breaks. One attempt per Dependabot commit, never changes workflows, never merges.
+- **AI release notes** ([ai-release-notes.yml](.github/workflows/ai-release-notes.yml)) runs on release pull requests (develop into main). It drafts the release notes from the commits and merged pull requests, in the style of the previous GitHub Release, suggests the next version number, and keeps one comment up to date on each push. It doesn't edit the pull request, tag or publish.
 
-Both skip drafts, forks and Dependabot, run on Claude Sonnet with a turn limit and a timeout, and do nothing until the `ANTHROPIC_API_KEY` repository secret is set. To turn them off, delete that secret or disable the workflows in the Actions tab.
+The review and CI triage agents skip drafts, forks and Dependabot. All agents run on Claude Sonnet with a turn limit and a timeout, and do nothing until the `ANTHROPIC_API_KEY` repository secret is set. To turn them off, delete that secret or disable the workflows in the Actions tab.
 
 ## Container and Kubernetes
 
@@ -86,7 +89,7 @@ The Helm chart in [deploy/helm/objekt](deploy/helm/objekt) sets resource request
 ## Monitoring
 
 - [`/api/health`](https://objekt.live/api/health) returns the deployed commit and a database check (one cheap DynamoDB read with a short timeout). It answers 200 when the shop can serve and 503 when the database is unreachable.
-- [uptime.yml](.github/workflows/uptime.yml) runs every 15 minutes from `main`, checks the home page and `/api/health` on objekt.live and the test site, opens an issue when a check fails and closes it on recovery.
+- [uptime.yml](.github/workflows/uptime.yml) runs every 15 minutes from `main`, checks the home page and `/api/health` on objekt.live and the test site, opens an issue when a check fails and closes it on recovery. It also reads which Objekt alert rules are firing in Grafana and keeps one "Grafana alert" issue open while any of them fire. Each new issue gets an AI incident triage comment.
 - Grafana Cloud reads CloudWatch by assuming a read-only IAM role, so Grafana stores no AWS keys. The golden-signals dashboard (latency, traffic, errors, saturation), the alert rules and the email contact point are code in [ops/grafana](ops/grafana), applied by [grafana.yml](.github/workflows/grafana.yml). The latency alerts fire on p50 over 1 s and p95 over 8 s, so a single cold start doesn't trigger them. [ops/grafana/README.md](ops/grafana/README.md) lists every panel and rule.
 
 <table>

@@ -2,8 +2,17 @@ name: Uptime
 
 # Checks the live shop and the test site every 15 minutes. When a check
 # fails it opens an issue (or comments on the open one); when everything
-# answers again it closes the issue. Uses only the preinstalled curl and gh,
-# so there are no third-party actions to trust or pin.
+# answers again it closes the issue. Uses only the preinstalled curl, jq
+# and gh, so there are no third-party actions to trust or pin.
+#
+# It also reads which of the Objekt Grafana alert rules are firing (with the
+# GRAFANA_TOKEN the Grafana workflow already uses) and keeps one "Grafana
+# alert" issue open while any of them fire. Polling needs no extra token in
+# Grafana and no webhook into GitHub.
+#
+# Each new issue is handed to the AI incident triage workflow, which posts
+# the likely cause and what to check. It is called from here because issues
+# opened with GITHUB_TOKEN don't start other workflows.
 #
 # The test site's address stays out of this public repo and the logs: it
 # comes from the TEST_SITE_URL secret, which GitHub masks. Without the
@@ -26,12 +35,16 @@ jobs:
   check:
     runs-on: ubuntu-latest
     timeout-minutes: 5
+    outputs:
+      new_issues: ${{ steps.issues.outputs.new_issues }}
     env:
       GH_TOKEN: ${{ github.token }}
       GH_REPO: ${{ github.repository }}
       LIVE_URL: https://objekt.live
       TEST_URL: ${{ secrets.TEST_SITE_URL }}
       LABEL: uptime
+      GRAFANA_URL: ${{ secrets.GRAFANA_URL }}
+      GRAFANA_TOKEN: ${{ secrets.GRAFANA_TOKEN }}
     steps:
       - name: Check the sites
         id: check
@@ -61,30 +74,108 @@ jobs:
 
           if [ -s failures.md ]; then echo "down=true" >> "$GITHUB_OUTPUT"; else echo "down=false" >> "$GITHUB_OUTPUT"; fi
 
-      - name: Open or update the outage issue
-        if: steps.check.outputs.down == 'true'
+      - name: Read firing Grafana alerts
+        id: grafana
+        if: env.GRAFANA_TOKEN != '' && env.GRAFANA_URL != ''
         run: |
-          run_url="$GITHUB_SERVER_URL/$GITHUB_REPOSITORY/actions/runs/$GITHUB_RUN_ID"
-          {
-            echo "Uptime check at $(date -u '+%Y-%m-%d %H:%M UTC') failed:"
-            echo
-            cat failures.md
-            echo
-            echo "Run: $run_url"
-          } > body.md
-          gh label create "$LABEL" --color B60205 --description "Opened by the uptime check" 2>/dev/null || true
-          issue=$(gh issue list --state open --label "$LABEL" --limit 1 --json number --jq '.[0].number // empty')
-          if [ -n "$issue" ]; then
-            gh issue comment "$issue" --body-file body.md
-          else
-            gh issue create --title "Site down: uptime check failing" --label "$LABEL" --body-file body.md
+          # Active, not silenced alerts from Grafana's own Alertmanager; only Objekt's rules (uid objekt-*).
+          if ! curl --silent --show-error --fail --max-time 20 \
+              --header "Authorization: Bearer $GRAFANA_TOKEN" \
+              "${GRAFANA_URL%/}/api/alertmanager/grafana/api/v2/alerts?active=true&silenced=false&inhibited=false" > alerts.json; then
+            echo "::warning::Could not read Grafana alerts; alert issues left as they are."
+            echo "ok=false" >> "$GITHUB_OUTPUT"
+            exit 0
           fi
-          exit 1
+          jq '[.[] | select((.labels.__alert_rule_uid__ // "") | startswith("objekt-"))]' alerts.json > objekt-alerts.json
+          names=$(jq -r '[.[].labels.alertname] | unique | join(", ")' objekt-alerts.json)
+          jq -r '.[] | "- **\(.labels.alertname)** (\(.labels.severity // "no severity")), firing since \(.startsAt[0:16] | sub("T"; " ")) UTC: \(.annotations.summary // .annotations.description // "no summary")"' \
+            objekt-alerts.json | sort -u > grafana.md
+          echo "Firing Objekt alerts: ${names:-none}"
+          echo "ok=true" >> "$GITHUB_OUTPUT"
+          echo "names=$names" >> "$GITHUB_OUTPUT"
 
-      - name: Close the outage issue on recovery
-        if: steps.check.outputs.down == 'false'
+      - name: Open, update or close issues
+        id: issues
+        env:
+          DOWN: ${{ steps.check.outputs.down }}
+          GRAFANA_OK: ${{ steps.grafana.outputs.ok }}
+          ALERT_NAMES: ${{ steps.grafana.outputs.names }}
         run: |
-          issue=$(gh issue list --state open --label "$LABEL" --limit 1 --json number --jq '.[0].number // empty')
-          if [ -n "$issue" ]; then
-            gh issue close "$issue" --comment "Recovered: every check answered HTTP 200 at $(date -u '+%Y-%m-%d %H:%M UTC')."
+          new=()
+          run_url="$GITHUB_SERVER_URL/$GITHUB_REPOSITORY/actions/runs/$GITHUB_RUN_ID"
+          now=$(date -u '+%Y-%m-%d %H:%M UTC')
+
+          # Site down: one issue labelled "uptime".
+          if [ "$DOWN" = true ]; then
+            {
+              echo "Uptime check at $now failed:"
+              echo
+              cat failures.md
+              echo
+              echo "Run: $run_url"
+            } > body.md
+            gh label create "$LABEL" --color B60205 --description "Opened by the uptime check" 2>/dev/null || true
+            issue=$(gh issue list --state open --label "$LABEL" --limit 1 --json number --jq '.[0].number // empty')
+            if [ -n "$issue" ]; then
+              gh issue comment "$issue" --body-file body.md
+            else
+              url=$(gh issue create --title "Site down: uptime check failing" --label "$LABEL" --body-file body.md)
+              new+=("${url##*/}")
+            fi
+          elif [ "$DOWN" = false ]; then
+            issue=$(gh issue list --state open --label "$LABEL" --limit 1 --json number --jq '.[0].number // empty')
+            if [ -n "$issue" ]; then
+              gh issue close "$issue" --comment "Recovered: every check answered HTTP 200 at $now."
+            fi
           fi
+
+          # Grafana: one issue labelled "alert" while any Objekt rule fires.
+          # A comment is added only when the set of firing rules changes.
+          if [ "$GRAFANA_OK" = true ]; then
+            issue=$(gh issue list --state open --label alert --limit 1 --json number --jq '.[0].number // empty')
+            marker="<!-- firing: $ALERT_NAMES -->"
+            if [ -n "$ALERT_NAMES" ]; then
+              {
+                echo "$marker"
+                echo "Grafana alert rules firing at $now:"
+                echo
+                cat grafana.md
+                echo
+                echo "Dashboard: Objekt: golden signals in Grafana Cloud. Rules: \`ops/grafana/alert-rules.json\`. Run: $run_url"
+              } > alert.md
+              gh label create alert --color D93F0B --description "Opened when a Grafana alert rule fires" 2>/dev/null || true
+              if [ -z "$issue" ]; then
+                url=$(gh issue create --title "Grafana alert: $ALERT_NAMES" --label alert --body-file alert.md)
+                new+=("${url##*/}")
+              else
+                last=$(gh issue view "$issue" --json body,comments --jq '[.body] + [.comments[].body] | map(select(startswith("<!-- firing:"))) | last // "" | split("\n")[0]')
+                if [ "$last" != "$marker" ]; then gh issue comment "$issue" --body-file alert.md; fi
+              fi
+            elif [ -n "$issue" ]; then
+              gh issue close "$issue" --comment "Resolved: no Objekt alert rule is firing at $now."
+            fi
+          fi
+
+          if [ ${#new[@]} -gt 0 ]; then
+            echo "new_issues=$(printf '%s\n' "${new[@]}" | jq -cs '.')" >> "$GITHUB_OUTPUT"
+          fi
+
+      - name: Fail when a site is down
+        if: steps.check.outputs.down == 'true'
+        run: exit 1
+
+  triage:
+    needs: check
+    # Runs even when the check job failed because a site is down.
+    if: always() && needs.check.outputs.new_issues != ''
+    strategy:
+      matrix:
+        issue: ${{ fromJSON(needs.check.outputs.new_issues) }}
+    permissions:
+      actions: read
+      contents: read
+      issues: write
+    uses: ./.github/workflows/ai-incident-triage.yml
+    with:
+      issue: ${{ matrix.issue }}
+    secrets: inherit

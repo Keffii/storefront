@@ -16,10 +16,12 @@ name: AI upgrade fixer
 # checks out is Dependabot's branch in this repository (not a fork). Two
 # jobs keep write access away from anything that runs project code:
 # - `fix` has a read-only token. `npm ci` runs in its own step without the
-#   API key. Claude can edit files and run only the project's lint,
-#   type-check, test and build scripts and read-only git commands. A
-#   separate step re-runs those checks, refuses changes to .github/ or to
-#   the npm scripts, and saves the change as a patch.
+#   API key. Claude can edit files, run the TypeScript compiler (which
+#   executes no project code) and read-only git commands; it can't run
+#   npm scripts, tests or the build, so code it edits never runs while it
+#   holds the key. A separate step without the key runs lint, type-check,
+#   unit tests and the build, refuses changes to .github/ or to the npm
+#   scripts, and saves the change as a patch.
 # - `publish` has the write token but runs no project code: it applies the
 #   patch, pushes it and comments.
 # Without the ANTHROPIC_API_KEY secret nothing runs.
@@ -86,6 +88,7 @@ jobs:
           [[ "$title" =~ $re ]] || skip "Not a single-package update"
           dep="${BASH_REMATCH[1]}" old="${BASH_REMATCH[2]}" new="${BASH_REMATCH[3]}"
           [ "$old" != "$new" ] || skip "Not a major version update"
+          [[ "$dep" =~ ^[@a-z0-9._/-]+$ ]] || skip "Unexpected package name"
           echo "Fixing #$pr: $dep $old -> $new"
           { echo "skip=false"; echo "pr=$pr"; echo "dep=$dep"; echo "old=$old"; echo "new=$new"; } >> "$GITHUB_OUTPUT"
 
@@ -148,22 +151,24 @@ jobs:
               don't touch .github/, and don't edit package.json or package-lock.json unless the new version
               needs another package changed with it.
             - Don't silence failures: no skipped tests, no `@ts-ignore`, no disabled lint rules, no weaker assertions.
-            - Check your work with `npm run lint`, `npm run typecheck`, `npm test` and `npm run build`.
-              The Playwright and Lighthouse steps can't run here; say if the failure was only there.
+            - You can type-check with `node_modules/.bin/tsc --noEmit -p .`. You can't run lint, tests or the build:
+              the workflow runs `npm run lint`, `npm run typecheck`, `npm test` and `npm run build` on your change
+              afterwards and only pushes it if they pass. Playwright and Lighthouse don't run here.
             - Keep the change as small as possible.
 
             Finally write .ai-fix/summary.md in GitHub Markdown: what broke, what you changed (files), and the result of
-            each check. If you couldn't fix it, leave the code unchanged and explain in .ai-fix/summary.md what
+            the type-check. If you couldn't fix it, leave the code unchanged and explain in .ai-fix/summary.md what
             breaks and what a person needs to decide. Under 250 words.
           claude_args: >-
             --model claude-sonnet-5-5
             --max-turns 30
-            --allowedTools "Read,Glob,Grep,Edit,Write,Bash(npm run lint),Bash(npm run typecheck),Bash(npm test),Bash(npm run build),Bash(git diff:*),Bash(git status:*)"
+            --allowedTools "Read,Glob,Grep,Edit,Write,Bash(node_modules/.bin/tsc --noEmit -p .),Bash(git diff:*),Bash(git status:*)"
 
-      # No token in this step: it runs npm scripts on Claude's change.
+      # No token and no API key in this step: it runs npm scripts on Claude's change.
+      # It only runs when Claude finished; a failed or timed-out attempt is never pushed.
       - name: Check the change
         id: verify
-        if: steps.gate.outputs.skip != 'true' && !cancelled()
+        if: steps.gate.outputs.skip != 'true'
         run: |
           result() { echo "result=$1" >> "$GITHUB_OUTPUT"; exit 0; }
           # Stage Claude's change now, so files the checks create are never committed.
@@ -263,6 +268,9 @@ jobs:
           fi
           git -c user.name="github-actions[bot]" -c user.email="41898282+github-actions[bot]@users.noreply.github.com" \
             commit -q -m "Fix the code for $DEP $NEW" -m "Written by the AI upgrade fixer after CI failed on the Dependabot update."
-          git push -q "https://x-access-token:${GH_TOKEN}@github.com/${GH_REPO}.git" "HEAD:refs/heads/$BRANCH"
+          if ! git push -q "https://x-access-token:${GH_TOKEN}@github.com/${GH_REPO}.git" "HEAD:refs/heads/$BRANCH"; then
+            comment "**No fix pushed.** The push was rejected, probably because the branch changed while the fix was being made."
+            exit 0
+          fi
           gh workflow run ci.yml --ref "$BRANCH"
           comment "**Fix pushed** as $(git rev-parse --short HEAD); lint, type-check, unit tests and the build pass here. CI has been started again on the branch. Dependabot no longer rebases this pull request now that it has another commit; comment \`@dependabot recreate\` to start over."

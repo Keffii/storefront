@@ -54,6 +54,15 @@ Every pull request runs [CI](.github/workflows/ci.yml): a Trivy scan of the prod
 - Branches: feature branches merge into `develop`, which deploys to a test site. Releases merge `develop` into `main`, which deploys to objekt.live. `main` is protected: changes need a pull request and a passing `test` check. Deploys only start when that check passes.
 - A release gets a tag and a GitHub Release, and [release-sbom.yml](.github/workflows/release-sbom.yml) attaches a CycloneDX SBOM of the production dependencies to it.
 
+### AI agents
+
+Two Claude agents comment on pull requests. They only comment: they can't push, approve, merge or deploy, and the `test` check, the protected `main` branch and a person merging still decide what ships.
+
+- **AI review** ([ai-review.yml](.github/workflows/ai-review.yml)) reviews each pull request against the project's rules in [.github/ai-review.md](.github/ai-review.md) (server-side prices, verified and idempotent Stripe webhooks, stock that can't go below zero, no secrets, accessibility, tests for new behaviour) and leaves inline comments and a summary. It can read the code and the diff but can't run commands.
+- **AI CI triage** ([ai-ci-triage.yml](.github/workflows/ai-ci-triage.yml)) runs when CI fails on a pull request. It reads the failed logs and the diff as text, never checks out or runs the pull request's code, and keeps one comment up to date with the likely cause, a classification (real bug, flaky test, infrastructure, dependency) and a suggested fix.
+
+Both skip drafts, forks and Dependabot, run on Claude Sonnet with a turn limit and a timeout, and do nothing until the `ANTHROPIC_API_KEY` repository secret is set. To turn them off, delete that secret or disable the workflows in the Actions tab.
+
 ## Container and Kubernetes
 
 Amplify hosts the shop. The same app also builds as a container image, as an extra artifact that runs on a laptop or any Kubernetes cluster.

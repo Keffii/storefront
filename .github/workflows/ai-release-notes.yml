@@ -69,7 +69,8 @@ jobs:
             > notes/commits.txt
           # The pull requests those commits came from: "(#123)" at the end of a squash-merge title.
           {
-            grep -oE '\(#[0-9]+\)$' notes/commits.txt | tr -d '(#)' | sort -un | while read -r n; do
+            # grep exits 1 when no title has a PR number; that must not fail the step under pipefail.
+            { grep -oE '\(#[0-9]+\)$' notes/commits.txt || true; } | tr -d '(#)' | sort -un | while read -r n; do
               gh pr view "$n" --json number,title,body,labels \
                 --jq '"## #\(.number): \(.title)\nlabels: \([.labels[].name] | join(", "))\n\n\(.body // "" | .[0:2500])\n"' || true
             done

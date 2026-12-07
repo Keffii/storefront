@@ -45,7 +45,7 @@ flowchart LR
 
 ## Pipeline
 
-![CI/CD pipeline: pull request and Dependabot updates run CI and container checks, merge to develop deploys the test site, a protected main deploys objekt.live, with uptime checks, CloudWatch and Grafana alerts as code](docs/screenshots/pipeline.webp)
+![CI/CD pipeline: pull request and Dependabot updates run CI and container checks, merge to develop deploys the test site, a protected main deploys objekt.live, with uptime checks, CloudWatch and Grafana alerts as code. Five AI agents: code review and CI triage on pull requests, an upgrade fixer for major Dependabot updates, release notes on the release PR, and incident triage for Grafana alerts](docs/screenshots/pipeline.webp)
 
 Every pull request runs [CI](.github/workflows/ci.yml): a Trivy scan of the production dependencies (fails on fixable high or critical issues), lint, type-check, Vitest unit tests, a production build, Playwright end-to-end and visual tests, Lighthouse budgets, and GitHub's dependency review. Each run also saves a CycloneDX SBOM.
 

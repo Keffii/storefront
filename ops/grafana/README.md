@@ -32,7 +32,7 @@ All rules are evaluated every 5 minutes, send email through `objekt-email`, and 
 | Rule | Fires when | Severity |
 |---|---|---|
 | Server errors (5xx) | 5 or more 5xx responses in a 5-minute window | critical |
-| Slow responses (p50) | median time to first byte over 1 s for 15 minutes | warning |
+| Slow responses (p50 with traffic) | median time to first byte over 2 s in a 5-minute window with at least 20 requests, for 15 minutes | warning |
 | Very slow responses (p95) | p95 time to first byte over 8 s for 15 minutes | warning |
 | Stripe webhook failed | any `WebhookErrors` | critical |
 | Order email failed | any `EmailErrors` | warning |
@@ -40,7 +40,9 @@ All rules are evaluated every 5 minutes, send email through `objekt-email`, and 
 | Lambda throttled | any Lambda `Throttles` in the last 2 hours | warning |
 | DynamoDB read / write throttled | any `ReadThrottleEvents` or `WriteThrottleEvents` on the table (two rules) | warning |
 
-Why no "p95 over 2 s" rule: Amplify's SSR compute takes 4-6 s to start a new instance (a cold start). objekt.live gets little traffic, so in a quiet hour one cold request is the p95, and a p95 rule fires every hour. The p50 rule catches the normal path getting slower; the p95 rule only fires for something far worse than a cold start. The latency rules take the maximum over the last 10 minutes and must hold for 15, so one slow 5-minute window can't fire them.
+Why no "p95 over 2 s" rule: Amplify's SSR compute takes 4-6 s to start a new instance (a cold start). objekt.live gets little traffic, so in a quiet hour one cold request is the p95, and a p95 rule fires every hour. The p50 rule catches the normal path getting slower; the p95 rule only fires for something far worse than a cold start.
+
+Why the p50 rule needs 20 requests: in a quiet 5-minute window the few requests are mostly cold starts, so even the median is 4-6 s. The old rule (p50 over 1 s) fired and resolved on its own in those windows. Now a window only counts when it has at least 20 requests, where one or two cold starts can't move the median, and the threshold is 2 s, five times the normal warm p50 (under 0.4 s). Quiet windows are skipped; a slowdown with no traffic affects few visitors, and the p95 rule and the uptime check still cover a site that stops answering. The latency rules take the maximum over the last 10 minutes and must hold for 15, so one slow 5-minute window can't fire them.
 
 The CloudWatch alarms in `amplify/backend.ts` (5xx and webhook errors, via SNS) stay in place. Grafana adds the rest and doesn't depend on AWS email delivery.
 

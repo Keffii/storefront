@@ -107,7 +107,7 @@
     },
     {
       "uid": "objekt-latency-p50",
-      "title": "Slow responses (p50 over 1 s)",
+      "title": "Slow responses (p50 over 2 s with traffic)",
       "condition": "C",
       "data": [
         {
@@ -142,6 +142,54 @@
           }
         },
         {
+          "refId": "D",
+          "relativeTimeRange": {
+            "from": 600,
+            "to": 0
+          },
+          "datasourceUid": "${DATASOURCE_UID}",
+          "model": {
+            "refId": "D",
+            "datasource": {
+              "type": "cloudwatch",
+              "uid": "${DATASOURCE_UID}"
+            },
+            "queryMode": "Metrics",
+            "metricQueryType": 0,
+            "metricEditorMode": 0,
+            "id": "",
+            "region": "eu-north-1",
+            "namespace": "AWS/AmplifyHosting",
+            "metricName": "Requests",
+            "dimensions": {
+              "App": "${AMPLIFY_APP_ID}"
+            },
+            "matchExact": true,
+            "statistic": "Sum",
+            "period": "300",
+            "expression": "",
+            "intervalMs": 60000,
+            "maxDataPoints": 43200
+          }
+        },
+        {
+          "refId": "E",
+          "relativeTimeRange": {
+            "from": 0,
+            "to": 0
+          },
+          "datasourceUid": "__expr__",
+          "model": {
+            "refId": "E",
+            "datasource": {
+              "type": "__expr__",
+              "uid": "__expr__"
+            },
+            "type": "math",
+            "expression": "$A > 2 && $D >= 20"
+          }
+        },
+        {
           "refId": "B",
           "relativeTimeRange": {
             "from": 0,
@@ -155,7 +203,7 @@
               "uid": "__expr__"
             },
             "type": "reduce",
-            "expression": "A",
+            "expression": "E",
             "reducer": "max",
             "settings": {
               "mode": "replaceNN",
@@ -183,7 +231,7 @@
                 "evaluator": {
                   "type": "gt",
                   "params": [
-                    1
+                    0
                   ]
                 }
               }
@@ -200,8 +248,8 @@
         "severity": "warning"
       },
       "annotations": {
-        "summary": "Median time to first byte has been over 1 second for 15 minutes",
-        "description": "Latency (warm path). Normal p50 is under 0.4 s. Check recent deploys, then DynamoDB latency and throttles on the dashboard.",
+        "summary": "Median time to first byte has been over 2 seconds, in 5-minute windows with at least 20 requests, for 15 minutes",
+        "description": "Latency (warm path). Normal p50 is under 0.4 s. Quiet windows (under 20 requests) are skipped because cold starts (4-6 s) dominate them. Check recent deploys, then DynamoDB latency and throttles on the dashboard.",
         "runbook_url": "https://github.com/Keffii/storefront/blob/develop/docs/runbook.md"
       },
       "notification_settings": {

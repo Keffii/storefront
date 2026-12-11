@@ -395,9 +395,9 @@ An agent never signs in, never changes credentials and never creates access keys
 
 ## Slow responses (latency alerts)
 
-**Symptoms.** The Grafana alert "Slow responses (p50 over 1 s)" or "Very slow responses (p95 over 8 s)" fires, or pages feel slow.
+**Symptoms.** The Grafana alert "Slow responses (p50 over 2 s with traffic)" or "Very slow responses (p95 over 8 s)" fires, or pages feel slow.
 
-**Know what's normal.** Warm requests answer in 0.2-0.6 s. A request that lands on a new SSR compute instance (a cold start) takes 4-6 s. On objekt.live that happens after a few quiet minutes, or when a burst (often a vulnerability scanner) needs more instances. Occasional 5 s requests are expected and don't fire the alerts.
+**Know what's normal.** Warm requests answer in 0.2-0.6 s. A request that lands on a new SSR compute instance (a cold start) takes 4-6 s. On objekt.live that happens after a few quiet minutes, or when a burst (often a vulnerability scanner) needs more instances. Occasional 5 s requests are expected and don't fire the alerts. The p50 alert ignores 5-minute windows with fewer than 20 requests, because cold starts make up most of those.
 
 **Confirm.**
 

@@ -43,8 +43,10 @@ async function api(method, path, body, { allow404 = false } = {}) {
     return null;
   }
   // Grafana Cloud and its CloudWatch data source sometimes answer 5xx or drop
-  // the connection for a moment. Every call is safe to repeat (writes overwrite
-  // by a fixed uid), so try up to 3 times with a short backoff.
+  // the connection for a moment, so try up to 3 times with a short backoff.
+  // Reads and PUTs by a fixed uid are safe to repeat. The two create POSTs
+  // (folder, contact point) can get a 409 on a retry if the lost first attempt
+  // did create; the next run then finds the resource and updates it.
   let res;
   for (let attempt = 1; ; attempt++) {
     try {

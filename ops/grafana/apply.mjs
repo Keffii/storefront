@@ -42,16 +42,32 @@ async function api(method, path, body, { allow404 = false } = {}) {
     if (dryRun) console.log(`\n${method} ${path}\n${body ? JSON.stringify(body, null, 2) : ""}`);
     return null;
   }
-  const res = await fetch(`${base}${path}`, {
-    method,
-    headers: {
-      Authorization: `Bearer ${env.GRAFANA_TOKEN}`,
-      "Content-Type": "application/json",
-      // Keep the rules editable in the Grafana UI after an API import.
-      "X-Disable-Provenance": "true",
-    },
-    body: body ? JSON.stringify(body) : undefined,
-  });
+  // Grafana Cloud and its CloudWatch data source sometimes answer 5xx or drop
+  // the connection for a moment, so try up to 3 times with a short backoff.
+  // Reads and PUTs by a fixed uid are safe to repeat. The two create POSTs
+  // (folder, contact point) can get a 409 on a retry if the lost first attempt
+  // did create; the next run then finds the resource and updates it.
+  let res;
+  for (let attempt = 1; ; attempt++) {
+    try {
+      res = await fetch(`${base}${path}`, {
+        method,
+        headers: {
+          Authorization: `Bearer ${env.GRAFANA_TOKEN}`,
+          "Content-Type": "application/json",
+          // Keep the rules editable in the Grafana UI after an API import.
+          "X-Disable-Provenance": "true",
+        },
+        body: body ? JSON.stringify(body) : undefined,
+      });
+      if (res.status < 500 || attempt === 3) break;
+      console.log(`${method} ${path.split("?")[0]}: HTTP ${res.status}, retrying`);
+    } catch (err) {
+      if (attempt === 3) throw new Error(`${method} ${path.split("?")[0]} failed: ${err.message}`);
+      console.log(`${method} ${path.split("?")[0]}: network error, retrying`);
+    }
+    await new Promise((resolve) => setTimeout(resolve, 2000 * 2 ** (attempt - 1)));
+  }
   if (allow404 && res.status === 404) return null;
   // Grafana's error bodies can echo request details, so only the status is shown.
   if (!res.ok) throw new Error(`${method} ${path.split("?")[0]} failed: HTTP ${res.status}`);

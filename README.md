@@ -90,7 +90,7 @@ The Helm chart in [deploy/helm/objekt](deploy/helm/objekt) sets resource request
 
 - [`/api/health`](https://objekt.live/api/health) returns the deployed commit and a database check (one cheap DynamoDB read with a short timeout). It answers 200 when the shop can serve and 503 when the database is unreachable.
 - [uptime.yml](.github/workflows/uptime.yml) runs every 15 minutes from `main`, checks the home page and `/api/health` on objekt.live and the test site, opens an issue when a check fails and closes it on recovery. It also reads which Objekt alert rules are firing in Grafana and keeps one "Grafana alert" issue open while any of them fire. Each new issue gets an AI incident triage comment.
-- Grafana Cloud reads CloudWatch by assuming a read-only IAM role, so Grafana stores no AWS keys. The golden-signals dashboard (latency, traffic, errors, saturation), the alert rules and the email contact point are code in [ops/grafana](ops/grafana), applied by [grafana.yml](.github/workflows/grafana.yml). The latency alerts fire on p50 over 1 s and p95 over 8 s, so a single cold start doesn't trigger them. [ops/grafana/README.md](ops/grafana/README.md) lists every panel and rule.
+- Grafana Cloud reads CloudWatch by assuming a read-only IAM role, so Grafana stores no AWS keys. The golden-signals dashboard (latency, traffic, errors, saturation), the alert rules and the email contact point are code in [ops/grafana](ops/grafana), applied by [grafana.yml](.github/workflows/grafana.yml). The latency alerts fire on p50 over 2 s in 5-minute windows with at least 20 requests, and on p95 over 8 s, so cold starts in quiet hours don't trigger them. [ops/grafana/README.md](ops/grafana/README.md) lists every panel and rule.
 
 <table>
   <tr>
